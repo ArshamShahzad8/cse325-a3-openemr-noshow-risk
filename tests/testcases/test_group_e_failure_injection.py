@@ -2,6 +2,7 @@
 
 import math
 import secrets
+import time
 from dataclasses import replace
 
 import httpx
@@ -39,6 +40,26 @@ def test_tc21_slow_service_falls_back_within_timeout(cfg, service, http_client, 
     assert eid > 0
     assert result.decision.source == "RULE"
     assert result.round_trip_ms < 600
+
+    # I9: the service finishes later; its result must be logged as late_discarded, never as
+    # a normal AI "score" event that could be read as the answer the scheduler used.
+    deadline = time.monotonic() + 5
+    mine: list[dict] = []
+    while time.monotonic() < deadline and not mine:
+        _, svc = read_log(cfg.log_dir, "risk_service.jsonl")
+        mine = [r for r in svc if r.get("request_id") == result.request_id]
+        time.sleep(0.05)
+    assert [r["event"] for r in mine] == ["late_discarded"], mine
+    assert mine[0]["error_type"] == "ClientTimeoutExceeded"
+    assert mine[0]["latency_ms"] > 300
+    assert "score" not in mine[0] and "band" not in mine[0] and "source" not in mine[0]
+
+    # a request answered within the client's budget is still logged as a normal score
+    fast = service(CountingModel(score=0.9))
+    _, ok = book_and_wait(workflow(http_client(fast.url, timeout_ms=300)), req(start="11:00"))
+    assert ok.decision.source == "AI"
+    _, svc = read_log(cfg.log_dir, "risk_service.jsonl")
+    assert [r["event"] for r in svc if r.get("request_id") == ok.request_id] == ["score"]
 
 
 @pytest.mark.parametrize(

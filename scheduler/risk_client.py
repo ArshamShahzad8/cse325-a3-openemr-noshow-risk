@@ -103,6 +103,9 @@ class HttpRiskClient:
         if "eid" not in filtered.payload:
             return ScoreOutcome(None, NOT_SENT)  # nothing safe to send -> fallback rule
         headers = {"X-Request-ID": request_id} if request_id else {}
+        # I9: tell the service how long we will wait, so a result it produces after we have
+        # given up is logged as late_discarded rather than as an AI answer.
+        headers["X-Client-Timeout-Ms"] = str(round(self.timeout_s * 1000))
         if self._api_key:
             headers["X-API-Key"] = self._api_key
         try:

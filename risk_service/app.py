@@ -8,6 +8,7 @@ Run: uvicorn risk_service.app:create_app --factory --port 8000
 
 from __future__ import annotations
 
+import math
 import secrets
 import time
 import uuid
@@ -149,6 +150,23 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
         else:
             band_hint = "LOW"
         latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
+        budget_ms = _client_budget_ms(request)
+        if budget_ms is not None and latency_ms > budget_ms:
+            # I9: the client has already timed out and used its fallback rule. Log the late
+            # result without score/band/source so it cannot be read as the AI's answer.
+            log_event(
+                settings.log_dir,
+                "risk_service.jsonl",
+                event="late_discarded",
+                request_id=request_id,
+                eid=eid,
+                model_version=m.version,
+                latency_ms=latency_ms,
+                error_type="ClientTimeoutExceeded",
+            )
+            return ScoreResponse(
+                score=value, band_hint=band_hint, model_version=m.version, latency_ms=latency_ms
+            )
         log_event(
             settings.log_dir,
             "risk_service.jsonl",
@@ -179,3 +197,13 @@ def _log_error(settings: Settings, request_id: str, eid: int, version: str, exc:
         model_version=version,
         error_type=type(exc).__name__,
     )
+
+
+def _client_budget_ms(request: Request) -> float | None:
+    """The client's timeout from X-Client-Timeout-Ms, or None if absent/invalid."""
+    raw = request.headers.get("X-Client-Timeout-Ms")
+    try:
+        value = float(raw) if raw is not None else None
+    except ValueError:
+        return None
+    return value if value is not None and math.isfinite(value) and value > 0 else None
