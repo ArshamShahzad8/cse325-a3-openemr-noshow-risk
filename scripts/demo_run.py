@@ -70,7 +70,7 @@ def main() -> int:
         server = BackgroundServer(create_app(settings)).start()
         url = server.url
 
-    client = HttpRiskClient(url, timeout_ms=settings.risk_timeout_ms)
+    client = HttpRiskClient(url, timeout_ms=settings.risk_timeout_ms, log_dir=settings.log_dir)
     workflow = BookingWorkflow(settings.db_path, client, settings.log_dir)
     req = AppointmentRequest(
         pc_pid=PATIENT,
@@ -78,6 +78,7 @@ def main() -> int:
         pc_eventDate="2026-03-20",
         pc_startTime="10:00",
         pc_time="2026-03-02 09:00:00",
+        pc_hometext="follow-up visit",  # free text: stored, stripped before the AI call
     )
     try:
         t0 = time.perf_counter()

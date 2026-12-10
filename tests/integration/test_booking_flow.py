@@ -14,11 +14,14 @@ from scheduler.booking_service import AppointmentRequest
 from scheduler.risk_client import HttpRiskClient
 from scheduler.workflow import BookingWorkflow
 
+SECRET_TEXT = "call Jane Doe on 0300-1234567 re results"
 FORBIDDEN_LOG_KEYS = {"name", "fname", "lname", "phone", "api_key", "pc_pid"}
 
 
 def _req(start: str) -> AppointmentRequest:
-    return AppointmentRequest("P-1", "DR-1", "2026-05-04", start, "2026-04-30 08:00:00")
+    return AppointmentRequest(
+        "P-1", "DR-1", "2026-05-04", start, "2026-04-30 08:00:00", pc_hometext=SECRET_TEXT
+    )
 
 
 @pytest.mark.parametrize(
@@ -32,7 +35,7 @@ def _req(start: str) -> AppointmentRequest:
 def test_booking_is_saved_and_scored_or_falls_back(tmp_path, model, expected_source, expected_band):
     settings = replace(get_settings(), db_path=str(tmp_path / "t.db"), log_dir=str(tmp_path))
     server = BackgroundServer(create_app(settings, model=model)).start()
-    client = HttpRiskClient(server.url, timeout_ms=300)
+    client = HttpRiskClient(server.url, timeout_ms=300, log_dir=settings.log_dir)
     wf = BookingWorkflow(settings.db_path, client, settings.log_dir)
     try:
         t0 = time.perf_counter()
@@ -55,7 +58,11 @@ def test_booking_is_saved_and_scored_or_falls_back(tmp_path, model, expected_sou
     # second HIGH in the same AM session -> exactly one overbooking suggestion
     assert (result2.overbooking_suggestion_id is not None) is (expected_band == "HIGH")
 
-    lines = (tmp_path / "scheduler.jsonl").read_text(encoding="utf-8").splitlines()
-    records = [json.loads(line) for line in lines]
+    log_text = (tmp_path / "scheduler.jsonl").read_text(encoding="utf-8")
+    records = [json.loads(line) for line in log_text.splitlines()]
     assert all(not (FORBIDDEN_LOG_KEYS & r.keys()) for r in records)
-    assert records[0]["fallback_used"] is (expected_source == "RULE")
+    assert SECRET_TEXT not in log_text  # free text stored in the DB never reaches the logs
+    masks = [r for r in records if r["event"] == "privacy_mask"]
+    assert masks and all("pc_hometext" in r["masked_fields"] for r in masks)
+    assessments = [r for r in records if r["event"] == "assessment"]
+    assert assessments[0]["fallback_used"] is (expected_source == "RULE")

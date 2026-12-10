@@ -20,6 +20,7 @@ class AppointmentRequest:
     pc_eventDate: str  # noqa: N815 - YYYY-MM-DD
     pc_startTime: str  # noqa: N815 - HH:MM or HH:MM:SS
     pc_time: str | None = None  # booking timestamp; defaults to now
+    pc_hometext: str = ""  # free-text comment; stored, never sent to the AI
 
 
 class BookingValidationError(ValueError):
@@ -66,6 +67,7 @@ class BookingService:
             event_date=req.pc_eventDate,
             start_time=_normalise_time(req.pc_startTime),
             created_at=_booking_time(req).strftime("%Y-%m-%d %H:%M:%S"),
+            hometext=req.pc_hometext,
         )
         self.conn.commit()
         return eid

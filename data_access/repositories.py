@@ -39,12 +39,13 @@ class AppointmentRepository:
         start_time: str,
         created_at: str,
         status: str = "-",
+        hometext: str = "",
     ) -> int:
         cur = self.conn.execute(
             "INSERT INTO openemr_postcalendar_events "
-            "(pc_pid, pc_aid, pc_eventDate, pc_startTime, pc_time, pc_apptstatus) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (pc_pid, pc_aid, event_date, start_time, created_at, status),
+            "(pc_pid, pc_aid, pc_eventDate, pc_startTime, pc_time, pc_apptstatus, pc_hometext) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (pc_pid, pc_aid, event_date, start_time, created_at, status, hometext),
         )
         return int(cur.lastrowid)
 
@@ -53,6 +54,13 @@ class AppointmentRepository:
             f"SELECT {_APPT_COLS} FROM openemr_postcalendar_events WHERE pc_eid = ?", (pc_eid,)
         ).fetchone()
         return Appointment.from_row(row) if row else None
+
+    def get_event_row(self, pc_eid: int) -> dict | None:
+        """Full event row as OpenEMR would hand it to a post-save hook (includes free text)."""
+        row = self.conn.execute(
+            "SELECT * FROM openemr_postcalendar_events WHERE pc_eid = ?", (pc_eid,)
+        ).fetchone()
+        return dict(row) if row else None
 
     def slot_taken(self, pc_aid: str, event_date: str, start_time: str) -> bool:
         row = self.conn.execute(

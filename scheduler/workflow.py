@@ -67,8 +67,12 @@ class BookingWorkflow:
 
     def assess(self, eid: int) -> AssessmentResult:
         request_id = str(uuid.uuid4())
+        with connect(self.db_path) as conn:
+            # The hook receives the whole saved event (incl. free text); the risk client's
+            # privacy filter strips everything except eid before anything is sent.
+            context = AppointmentRepository(conn).get_event_row(eid) or {}
         start = time.perf_counter()
-        result = self.risk_client.score(eid, request_id=request_id)
+        result = self.risk_client.score(eid, request_id=request_id, context=context)
         round_trip_ms = round((time.perf_counter() - start) * 1000.0, 3)
 
         with connect(self.db_path) as conn:

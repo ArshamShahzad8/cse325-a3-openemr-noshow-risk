@@ -4,6 +4,7 @@
 --   '-' none/scheduled, '@' arrived, '>' checked out, '?' no show, 'x' cancelled
 -- pc_time is the record creation timestamp (when the booking was made).
 -- No patient names, phones or other identifiers are stored here; pc_pid is an opaque id.
+-- pc_hometext (free text) may contain anything; scheduler/privacy_filter.py strips it.
 
 CREATE TABLE IF NOT EXISTS openemr_postcalendar_events (
     pc_eid        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -12,7 +13,8 @@ CREATE TABLE IF NOT EXISTS openemr_postcalendar_events (
     pc_eventDate  TEXT    NOT NULL,                 -- YYYY-MM-DD
     pc_startTime  TEXT    NOT NULL,                 -- HH:MM:SS
     pc_time       TEXT    NOT NULL,                 -- YYYY-MM-DD HH:MM:SS (booking created)
-    pc_apptstatus TEXT    NOT NULL DEFAULT '-'
+    pc_apptstatus TEXT    NOT NULL DEFAULT '-',
+    pc_hometext   TEXT    NOT NULL DEFAULT ''      -- free-text comment; NEVER sent to the AI
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_pid_date ON openemr_postcalendar_events (pc_pid, pc_eventDate);

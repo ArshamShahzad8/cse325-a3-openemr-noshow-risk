@@ -23,6 +23,7 @@ ALLOWED_FIELDS = frozenset(
         "latency_ms",
         "fallback_used",
         "error_type",  # exception class name only, never the message
+        "masked_fields",  # names of fields stripped by the privacy filter, never values
     }
 )
 
@@ -33,6 +34,11 @@ def log_event(log_dir: str | Path, filename: str = "events.jsonl", **fields: obj
     unknown = set(fields) - ALLOWED_FIELDS
     if unknown:
         raise ValueError(f"Fields not allowed in log: {sorted(unknown)}")
+    masked = fields.get("masked_fields")
+    if masked is not None and not (
+        isinstance(masked, list) and all(isinstance(n, str) for n in masked)
+    ):
+        raise ValueError("masked_fields must be a list of field names")
     record = {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"), **fields}
     path = Path(log_dir)
     path.mkdir(parents=True, exist_ok=True)
