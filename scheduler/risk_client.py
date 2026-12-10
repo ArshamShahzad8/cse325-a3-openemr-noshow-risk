@@ -21,6 +21,7 @@ from config.json_logger import log_event
 from scheduler.privacy_filter import sanitize_payload
 
 DEFAULT_TIMEOUT_MS = 300
+VALID_BANDS = frozenset({"LOW", "MEDIUM", "HIGH"})
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,8 @@ class HttpRiskClient:
             score = float(body["score"])
             if not math.isfinite(score) or not 0.0 <= score <= 1.0:
                 return None
+            if body["band_hint"] not in VALID_BANDS:
+                return None  # out-of-contract output, e.g. "PURPLE" -> use the rule
             return RiskResult(
                 score=score,
                 band_hint=str(body["band_hint"]),
