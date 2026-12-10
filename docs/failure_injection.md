@@ -26,7 +26,12 @@ never appear. API keys never appear either.
 "Human review triggered" was read from the scenario's SQLite DB after the run: rows in
 `ai_review_log` and predictions with `needs_review=1`. It was **0 in every scenario**.
 
-## Summary
+> **Two runs in this file.** Run 1 (below) was made **before** the fixes for I9, I10 and
+> invalid AI output; it is kept unchanged as the record that found them. **Run 2**
+> ("After the fixes") re-ran TC-21, TC-23 and TC-24, the scenarios whose behaviour
+> changed. TC-20, TC-22 and TC-25 are unchanged; their group-E tests passed again in run 2.
+
+## Summary — run 1 (before the fixes)
 
 | TC | What we caused (exact method) | What the system did (real output) | Fallback worked | Human review triggered | Log evidence (actual line) |
 |---|---|---|---|---|---|
@@ -37,18 +42,102 @@ never appear. API keys never appear either.
 | TC-24 Sensitive field | Test: `POST /score {"eid": 1, "fname": "Jane", "phone_cell": "0300-1234567", "DOB": "1990-04-01"}` **directly** to the service; then the same dict passed as `context` to `HttpRiskClient.score()`. Demo (scheduler side): the default run books with `pc_hometext="follow-up visit"`. | Direct: **422**, model not called, and the 422 body names the fields without their values (fix D7). Via client: the privacy filter stripped `DOB, fname, phone_cell`, sent only `{"eid":1}`, and the service scored it (200, AI 0.3). Demo: `pc_hometext` and the 7 other row fields were stripped before the call; result AI MEDIUM. **The direct 422 rejection wrote no log line** (issue I10). | **Not applicable**: no failure to fall back from. The direct attempt was refused; the client path was served after stripping. | **No** (0 review rows) | client strip (pytest): `{"ts":"2026-12-10T21:03:51.378+00:00","event":"privacy_mask","request_id":null,"eid":1,"masked_fields":["DOB","fname","phone_cell"]}` — demo: `{"ts":"2026-12-10T21:03:37.629+00:00","event":"privacy_mask","request_id":"702e9d4a-7db2-4ebd-aeec-b5a0f717fe1f","eid":5,"masked_fields":["pc_aid","pc_apptstatus","pc_eid","pc_eventDate","pc_hometext","pc_pid","pc_startTime","pc_time"]}` — direct 422: **no log line exists** |
 | TC-25 Wrong API key | Service started with `RISK_API_KEY` = random 32-hex. Requests with no key, a wrong random key and the right key (httpx); then `HttpRiskClient(api_key=<wrong>)`, alone and inside a booking. | 401 / 401 / 200. The wrong-key client returned `None`, and the booking fell back to `source=RULE, band=LOW`. Every rejection was logged as `auth_failed` with no key value; neither key appears in any log (asserted). | **Yes** | **No** (0 review rows) | `{"ts":"2026-12-10T21:03:53.743+00:00","event":"auth_failed","request_id":"abe97441-4e9c-4dc2-a418-82759bff1432","error_type":"InvalidApiKey"}` then scheduler `{"ts":"2026-12-10T21:03:53.763+00:00","event":"assessment","request_id":"abe97441-4e9c-4dc2-a418-82759bff1432","eid":2,"score":null,"band":"LOW","source":"RULE","model_version":null,"latency_ms":5.579,"fallback_used":true}` |
 
-## Findings from these runs (added to PROJECT_STATUS.md §5)
+## Findings from run 1 (added to PROJECT_STATUS.md §5) — all fixed, see run 2
 
-- **I9:** after a client timeout (TC-21) the service still finishes and logs a normal
+- **I9** (fixed in `963a3d9`): after a client timeout (TC-21) the service still finishes and logs a normal
   `score` event for the same `request_id`, although the scheduler discarded it and stored
   RULE. Anyone reading only the service log would think the AI answered. Not a safety
   problem, because the late score is never used.
-- **I10:** a direct `/score` request carrying sensitive fields is refused (422) but **not
+- **I10** (fixed in `417e0ee`): a direct `/score` request carrying sensitive fields is refused (422) but **not
   logged**, so there is no audit trail of the attempt. Only the client-side
   `privacy_mask` line exists, and it covers only the client path.
-- **Open question:** invalid model output (TC-23) falls back silently. No human is
-  alerted and nothing goes to review. Decide whether `OutputValidationError` should alert
-  someone.
+- **Open question, decided:** invalid model output (TC-23) fell back silently. Team
+  decision: keep the fallback **and** queue the case for review with
+  `review_reason="ai_output_invalid"` (fixed in `c6bfd49`; differs from A1 F4, see
+  PROJECT_STATUS §8).
+
+## After the fixes — run 2 (2026-12-11)
+
+Re-run with the same methods as run 1: `demo_run.py` with an empty `LOG_DIR` per scenario,
+and group E under pytest with kept temp dirs (`8 passed, 1 warning in 7.54s`). The
+review and incident rows were read from each scenario's DB after the run.
+
+| TC | What changed | What the system did (real output) | Fallback worked | Human review triggered | Log evidence (actual line) |
+|---|---|---|---|---|---|
+| TC-21 Service slow (I9) | Client now sends `X-Client-Timeout-Ms`; the service logs a result that took longer than that as `late_discarded` | Demo `--mock-delay-ms 800`: booking saved (33.2 ms), client gave up at `round_trip_ms=329.367`, stored `RULE HIGH`. The service finished at 804.659 ms and logged **`late_discarded`** without score/band/source; there is no `score` line for that request any more. Pytest: 1003.378 ms → `late_discarded`; a fast request in the same test → normal `score` (2.263 ms), stored AI | **Yes** | **No** (`ai_review_log` empty). Timeouts are not reviewed. | `{"ts":"2026-12-10T21:15:07.598+00:00","event":"late_discarded","request_id":"6870309c-1405-46ce-8597-fde492b9875a","eid":5,"model_version":"mock-0.1","latency_ms":804.659,"error_type":"ClientTimeoutExceeded"}` |
+| TC-23 Invalid AI output | The service tags `OutputValidationError` as `ai_output_invalid`; the scheduler keeps the rule result and sets `needs_review` | Demo `--mock-score 1.7`: stored `RULE HIGH`, `score=None`, **`needs_review=1`, `review_reason="ai_output_invalid"`, `review_logged=True`**. Pytest: 4 review rows `ai_output_invalid` (model 1.7 + the three bad service bodies); the service-down booking in the same test → RULE, no review | **Yes** | **Yes**: demo `ai_review_log` = `[(1, 5, 'ai_output_invalid', None)]` (decision pending) | service: `{"ts":"2026-12-10T21:15:11.250+00:00","event":"score_error","request_id":"c7b8b5c3-3360-47e3-9b42-15911e26dccd","eid":5,"model_version":"mock-0.1","error_type":"OutputValidationError"}`. The `assessment` line has no review field (it is not in the log whitelist); the flag is in the DB row and in demo step [3]/[4]. |
+| TC-24 Sensitive field (I10) | A 422 caused by extra fields is logged as `sensitive_data_refused` (names only) and opens an `admin_incident` | Direct `POST /score` with `fname`/`phone_cell`/`DOB` → 422, logged, and incident `(1, 'sensitive_data_refused', '606f6bba-…', 'DOB,fname,phone_cell', 'OPEN')`; visible to admin only. The values appear in no log and no DB row (asserted) | **Not applicable**, as in run 1 | **Yes: admin incident review** (A1 F6), not the clinician `ai_review_log` queue | `{"ts":"2026-12-10T21:15:26.850+00:00","event":"sensitive_data_refused","request_id":"606f6bba-9265-478d-bde7-764f75f140bd","masked_fields":["DOB","fname","phone_cell"]}` |
+
+Remaining limit of the I9 fix: the service compares only **its own** processing time with
+the client's budget. A result that finishes just under 300 ms service-side, but reaches
+the client after 300 ms because of network/queue time, is still logged as `score`.
+
+### Run 2 raw output — demo
+
+TC-21 — `python -m scripts.demo_run --mock-delay-ms 800`
+
+```
+[1] booking saved: eid=5  (book() returned in 33.2 ms)
+[2] risk service url=http://127.0.0.1:64674 active_model=mock
+[3] decision: {"band": "HIGH", "source": "RULE", "score": null, "model_version": null, "needs_review": false, "review_reason": null, "fallback_used": true, "reminder_priority": "PRIORITY", "counts_for_overbooking": false}
+[4] stored prediction_id=1 round_trip_ms=329.367 review_logged=False overbooking_suggestion_id=None
+[5] noshow_risk_prediction row: {'pc_eid': 5, 'score': None, 'band': 'HIGH', 'source': 'RULE', 'model_version': None, 'fallback_used': 1, 'needs_review': 0}
+--- scheduler.jsonl
+{"ts":"2026-12-10T21:15:06.747+00:00","event":"privacy_mask","request_id":"6870309c-1405-46ce-8597-fde492b9875a","eid":5,"masked_fields":["pc_aid","pc_apptstatus","pc_eid","pc_eventDate","pc_hometext","pc_pid","pc_startTime","pc_time"]}
+{"ts":"2026-12-10T21:15:07.102+00:00","event":"assessment","request_id":"6870309c-1405-46ce-8597-fde492b9875a","eid":5,"score":null,"band":"HIGH","source":"RULE","model_version":null,"latency_ms":329.367,"fallback_used":true}
+--- risk_service.jsonl
+{"ts":"2026-12-10T21:15:07.598+00:00","event":"late_discarded","request_id":"6870309c-1405-46ce-8597-fde492b9875a","eid":5,"model_version":"mock-0.1","latency_ms":804.659,"error_type":"ClientTimeoutExceeded"}
+```
+
+TC-23 — `python -m scripts.demo_run --mock-score 1.7`
+
+```
+[1] booking saved: eid=5  (book() returned in 16.9 ms)
+[2] risk service url=http://127.0.0.1:64684 active_model=mock
+[3] decision: {"band": "HIGH", "source": "RULE", "score": null, "model_version": null, "needs_review": true, "review_reason": "ai_output_invalid", "fallback_used": true, "reminder_priority": "PRIORITY", "counts_for_overbooking": false}
+[4] stored prediction_id=1 round_trip_ms=41.281 review_logged=True overbooking_suggestion_id=None
+[5] noshow_risk_prediction row: {'pc_eid': 5, 'score': None, 'band': 'HIGH', 'source': 'RULE', 'model_version': None, 'fallback_used': 1, 'needs_review': 1}
+--- scheduler.jsonl
+{"ts":"2026-12-10T21:15:11.211+00:00","event":"privacy_mask","request_id":"c7b8b5c3-3360-47e3-9b42-15911e26dccd","eid":5,"masked_fields":["pc_aid","pc_apptstatus","pc_eid","pc_eventDate","pc_hometext","pc_pid","pc_startTime","pc_time"]}
+{"ts":"2026-12-10T21:15:11.266+00:00","event":"assessment","request_id":"c7b8b5c3-3360-47e3-9b42-15911e26dccd","eid":5,"score":null,"band":"HIGH","source":"RULE","model_version":null,"latency_ms":41.281,"fallback_used":true}
+--- risk_service.jsonl
+{"ts":"2026-12-10T21:15:11.250+00:00","event":"score_error","request_id":"c7b8b5c3-3360-47e3-9b42-15911e26dccd","eid":5,"model_version":"mock-0.1","error_type":"OutputValidationError"}
+demo.db ai_review_log: [(1, 5, 'ai_output_invalid', None)]
+```
+
+### Run 2 raw output — pytest group E
+
+```
+tests/testcases/test_group_e_failure_injection.py::test_tc20_service_down_falls_back_and_booking_saved PASSED [ 12%]
+tests/testcases/test_group_e_failure_injection.py::test_tc21_slow_service_falls_back_within_timeout PASSED [ 25%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[no-start-time] PASSED [ 37%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-pc_time] PASSED [ 50%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-event-date] PASSED [ 62%]
+tests/testcases/test_group_e_failure_injection.py::test_tc23_rule_violating_output_blocked PASSED [ 75%]
+tests/testcases/test_group_e_failure_injection.py::test_tc24_sensitive_field_rejected_and_not_logged PASSED [ 87%]
+tests/testcases/test_group_e_failure_injection.py::test_tc25_wrong_api_key_rejected PASSED [100%]
+======================== 8 passed, 1 warning in 7.54s =========================
+=== test_tc21 / risk_service.jsonl
+{"ts":"2026-12-10T21:15:24.508+00:00","event":"late_discarded","request_id":"55462287-76de-4145-baa8-b5f177abf685","eid":1,"model_version":"mock-0.1","latency_ms":1003.378,"error_type":"ClientTimeoutExceeded"}
+{"ts":"2026-12-10T21:15:24.868+00:00","event":"score","request_id":"bc5adab1-34f5-4559-bb79-b66c805a72a5","eid":2,"score":0.9,"band":"HIGH","source":"AI","model_version":"mock-0.1","latency_ms":2.263,"fallback_used":false}
+ai_review_log: []
+admin_incident: []
+=== test_tc23 / risk_service.jsonl
+{"ts":"2026-12-10T21:15:25.907+00:00","event":"score_error","request_id":"c77f5ec8-f82b-4a67-9a01-9e39562d7969","eid":1,"model_version":"mock-0.1","error_type":"OutputValidationError"}
+{"ts":"2026-12-10T21:15:25.980+00:00","event":"score_error","request_id":"348e9fd5-28c3-4e48-8cd8-48d102ce9cbd","eid":2,"model_version":"mock-0.1","error_type":"OutputValidationError"}
+ai_review_log: [(1, 1, 'ai_output_invalid'), (2, 3, 'ai_output_invalid'), (3, 4, 'ai_output_invalid'), (4, 5, 'ai_output_invalid')]
+admin_incident: []
+=== test_tc24 / scheduler.jsonl
+{"ts":"2026-12-10T21:15:27.178+00:00","event":"privacy_mask","request_id":null,"eid":1,"masked_fields":["DOB","fname","phone_cell"]}
+=== test_tc24 / risk_service.jsonl
+{"ts":"2026-12-10T21:15:26.850+00:00","event":"sensitive_data_refused","request_id":"606f6bba-9265-478d-bde7-764f75f140bd","masked_fields":["DOB","fname","phone_cell"]}
+{"ts":"2026-12-10T21:15:27.208+00:00","event":"score","request_id":"0b3ca861-15e3-4681-b3f9-99828e5430f1","eid":1,"score":0.3,"band":"MEDIUM","source":"AI","model_version":"mock-0.1","latency_ms":4.067,"fallback_used":false}
+ai_review_log: []
+admin_incident: [(1, 'sensitive_data_refused', '606f6bba-9265-478d-bde7-764f75f140bd', 'DOB,fname,phone_cell', 'OPEN')]
+```
+
+(The TC-21 and TC-23 scheduler.jsonl lines from pytest only repeat the privacy_mask /
+assessment pattern shown in the demo blocks above, so they are left out here.)
 
 ## Raw output — demo runs
 
