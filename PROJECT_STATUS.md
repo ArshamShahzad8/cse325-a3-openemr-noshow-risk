@@ -1,6 +1,6 @@
 # PROJECT_STATUS — OpenEMR No-Show Risk Assistant
 
-_Last updated: 2026-12-11 (task 3: TC-01..TC-39 test suite, defects D2–D10). Update this file at the end of every task and commit it._
+_Last updated: 2026-12-11 (task 4: test plan with RQ mapping, failure injection report). Update this file at the end of every task and commit it._
 
 ## 1. Project summary
 
@@ -39,10 +39,15 @@ API key. Review decisions and policy changes are role-checked.
 | 2026-12-11 | Aarsham (with Claude Code) | Deleted stale `data/openemr_sim.db`, recreated it with the new schema, closed I6 | `PROJECT_STATUS.md` (DB is gitignored) | `397380c` |
 | 2026-12-11 | Aarsham (with Claude Code) | TC-01..TC-39 suite (groups A–G, UI not run, eval blocked); first run 10 failed / 85 passed / 5 skipped | `tests/testcases/*`, `docs/test_runs/run1_initial.txt` | `861f582` |
 | 2026-12-11 | Aarsham (with Claude Code) | Fixes D2–D10 (one commit each; see §5) | see §5 | `fb0e979`, `761e69c`, `997654c`, `3c50045`, `5de848a`, `74d353e`, `1f5943b`, `55a52f6`, `aa84189` |
-| 2026-12-11 | Aarsham (with Claude Code) | Final run 95 passed / 5 skipped; test summary, status, README, AI log | `docs/test_summary.md`, `docs/test_runs/run3_final.txt`, `PROJECT_STATUS.md`, `README.md`, `docs/ai-log.md` | see `git log -1 -- docs/test_summary.md` |
+| 2026-12-11 | Aarsham (with Claude Code) | Final run 95 passed / 5 skipped; test summary, status, README, AI log | `docs/test_summary.md`, `docs/test_runs/run3_final.txt`, `PROJECT_STATUS.md`, `README.md`, `docs/ai-log.md` | `b9d7b67` |
+| 2026-12-11 | Aarsham (with Claude Code) | Test plan: TC-01..39 mapped to RQ-01..11; new RQ-12..16; coverage gaps listed | `docs/test_plan.md` | `e62ab25` |
+| 2026-12-11 | Aarsham (with Claude Code) | Failure injection report TC-20..25 from a fresh demo + pytest re-run (8 passed); found I9, I10 | `docs/failure_injection.md` | `af55528` |
 
 ## 4. In progress / next steps (ordered)
 
+0. **Raheel (blocks report):** once `gbm.joblib` exists, re-run **TC-26, TC-27, TC-28** on
+   the real GBM (`ACTIVE_MODEL=gbm`) and define their GBM thresholds (see the table in
+   `docs/test_plan.md`). Group F has only run on the mock model so far.
 1. **Raheel:** download `KaggleV2-May-2016.csv` into `data/`. Implement
    `training/prepare_data.py` by mapping the CSV to the events table and reusing
    `risk_service.features.compute_features`.
@@ -62,6 +67,12 @@ API key. Review decisions and policy changes are role-checked.
    assertions must come from the A1/A2 test plan.
 9. **Both:** compare the TC-01..39 adaptations in `tests/testcases/` with the original
    A1/A2 test-plan wording (not available while writing them).
+9b. **Both:** close the requirement gaps listed in `docs/test_plan.md`. RQ-04 (top-3
+    factors) is not implemented. RQ-02, RQ-03, RQ-08 and RQ-10 are partial: no display,
+    no reminder ordering, no activation gate, no retention. Confirm the new RQ-12..16
+    against Assignment 1.
+9c. **Aarsham:** I9 (late service score log) and I10 (unlogged 422 on sensitive
+    fields). Decide whether invalid model output (TC-23) should alert a human.
 10. **Aarsham:** decide whether an empty `RISK_API_KEY` should refuse to start instead
     of turning auth off (I7).
 11. **Both:** install Python 3.11 and re-run all tests on it (only 3.13.5 has been tested so
@@ -88,6 +99,8 @@ API key. Review decisions and policy changes are role-checked.
 | D10 | 2026-12-11, TC-32 (passed in run 1, failed in run 2 with 18/20 AI-sourced, then failed 1 of 6 repeats) | **Concurrent bookings pushed AI calls toward the 300 ms timeout.** With SQLite's default rollback journal, the risk service's reads block while the scheduler commits. In a diagnostic of 10 runs × 20 concurrent bookings, the slowest round trip was 294.0 ms and service-side time up to 266.6 ms; occasionally a call passed 300 ms and fell back to the rule. | Fixed in `aa84189`: WAL + `synchronous=NORMAL` in `data_access/db.py`. Same diagnostic with WAL: round-trip p95 139.5 → 68.5 ms, max 294.0 → 164.3 ms. Retest: TC-32 passed 10 of 10 repeats; final run passed. |
 | I7 | 2026-12-11 | If `RISK_API_KEY` is empty, API-key auth is **off** (convenient for local dev; tests set a key explicitly). That is not safe for a deployment. | Open (next step 10) |
 | I8 | 2026-12-11 | Under 20 concurrent bookings, a single `book()` call still took up to 805.4 ms (p95 343.4 ms) with WAL in the diagnostic. This is SQLite write serialisation, not the AI: TC-15 shows `book()` < 300 ms while the AI is busy. Fine for a prototype; a real OpenEMR uses MySQL. | Note only |
+| I9 | 2026-12-11, failure-injection re-run (TC-21) | After a client timeout the service still finishes and logs a normal `score` event (802.671 ms in the demo, 1021.585 ms in pytest) for the same `request_id`, although the scheduler stored `RULE`. The service log alone suggests the AI answered. The late score is never used. | Open (logging clarity; e.g. log `client_timeout` or cancel work on disconnect) |
+| I10 | 2026-12-11, failure-injection re-run (TC-24) | A direct `POST /score` carrying `fname`/`phone_cell`/`DOB` is refused with 422 but **writes no log line**, so there is no audit trail of the attempt. The client-side `privacy_mask` covers only the scheduler path. | Open |
 | I5 | 2026-12-11 | The first AI call in each demo run took 124–134 ms round trip even with the mock delay at 0. Most of this is probably connection setup, which has not been profiled. | Note only |
 
 ## 6. Real measured results so far
@@ -97,6 +110,7 @@ and evaluation are placeholders, and the mock model's score is a configured cons
 
 | Result | Value | Source |
 |---|---|---|
+| Failure-injection re-run (task 4) | demo `--no-service`: RULE HIGH, round trip 316.854 ms; `--mock-delay-ms 800`: RULE HIGH, 313.158 ms; `--mock-score 1.7`: RULE HIGH, `OutputValidationError`, 249.091 ms; default: AI MEDIUM, 57.084 ms. Group E pytest: 8 passed in 6.46s. `ai_review_log` rows in all scenarios: 0 | `docs/failure_injection.md` |
 | **TC-01..39 final run (task 3)** | 95 passed, 5 skipped, 0 failed in 40.49s. By TC id: 34 passed, 0 failed, 2 blocked (TC-38/39), 3 not run (TC-35..37) | `docs/test_runs/run3_final.txt`, `docs/test_summary.md` |
 | TC-01..39 first run (task 3) | 10 failed, 85 passed, 5 skipped in 49.58s (8 TC ids failed) | `docs/test_runs/run1_initial.txt` |
 | Coverage (task 3, `--cov=scheduler --cov=risk_service --cov=data_access`) | 97% total (702 statements, 23 missed) | `docs/test_runs/run3_final.txt` |
