@@ -140,8 +140,10 @@ class PredictionRepository:
 
     def count_high_in_session(self, pc_aid: str, session_date: str, session_part: str) -> int:
         """Count appointments in a session whose LATEST prediction is HIGH (cancelled excluded)."""
-        time_cond = "e.pc_startTime < '12:00:00'" if session_part == "AM" else (
-            "e.pc_startTime >= '12:00:00'"
+        time_cond = (
+            "e.pc_startTime < '12:00:00'"
+            if session_part == "AM"
+            else ("e.pc_startTime >= '12:00:00'")
         )
         row = self.conn.execute(
             "SELECT COUNT(*) FROM openemr_postcalendar_events e "

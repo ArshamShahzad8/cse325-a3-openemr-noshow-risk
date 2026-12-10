@@ -1,0 +1,115 @@
+"""AI no-show risk service (FastAPI).
+
+POST /score {"eid": int} -> {"score", "band_hint", "model_version", "latency_ms"}
+GET  /health             -> {"status", "model_version"}
+
+Run: uvicorn risk_service.app:create_app --factory --port 8000
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, StrictInt
+
+from config.json_logger import log_event
+from config.settings import Settings, get_settings, load_policy_thresholds
+from data_access.db import connect, init_db
+from data_access.repositories import ModelVersionRepository
+from risk_service.features import AppointmentNotFoundError, FeatureBuilder
+from risk_service.models.base import RiskModel
+from risk_service.registry import load_model
+from risk_service.validator import (
+    InputValidationError,
+    validate_eid,
+    validate_features,
+    validate_score,
+)
+
+
+class ScoreRequest(BaseModel):
+    eid: StrictInt
+
+
+class ScoreResponse(BaseModel):
+    score: float
+    band_hint: str
+    model_version: str
+    latency_ms: float
+
+
+def create_app(settings: Settings | None = None, model: RiskModel | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    model = model or load_model(settings)
+    app = FastAPI(title="OpenEMR No-Show Risk Service", version="0.1.0")
+    app.state.settings = settings
+    app.state.model = model
+
+    with connect(settings.db_path) as conn:
+        init_db(conn)
+        ModelVersionRepository(conn).set_active(model.version, settings.active_model)
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok", "model_version": app.state.model.version}
+
+    @app.post("/score", response_model=ScoreResponse)
+    def score(body: ScoreRequest, request: Request) -> ScoreResponse:
+        start = time.perf_counter()
+        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        m: RiskModel = app.state.model
+        try:
+            eid = validate_eid(body.eid)
+            with connect(settings.db_path) as conn:
+                features = validate_features(FeatureBuilder(conn).build(eid))
+                thresholds = load_policy_thresholds(conn)
+            value = validate_score(m.predict(features))
+        except InputValidationError as exc:
+            _log_error(settings, request_id, body.eid, m.version, exc)
+            raise HTTPException(status_code=422, detail="invalid input") from exc
+        except AppointmentNotFoundError as exc:
+            _log_error(settings, request_id, body.eid, m.version, exc)
+            raise HTTPException(status_code=404, detail="appointment not found") from exc
+        except Exception as exc:  # model failure or OutputValidationError
+            _log_error(settings, request_id, body.eid, m.version, exc)
+            raise HTTPException(status_code=503, detail="model unavailable") from exc
+
+        if value >= thresholds.high:
+            band_hint = "HIGH"
+        elif value >= thresholds.medium:
+            band_hint = "MEDIUM"
+        else:
+            band_hint = "LOW"
+        latency_ms = round((time.perf_counter() - start) * 1000.0, 3)
+        log_event(
+            settings.log_dir,
+            "risk_service.jsonl",
+            event="score",
+            request_id=request_id,
+            eid=eid,
+            score=value,
+            band=band_hint,
+            source="AI",
+            model_version=m.version,
+            latency_ms=latency_ms,
+            fallback_used=False,
+        )
+        return ScoreResponse(
+            score=value, band_hint=band_hint, model_version=m.version, latency_ms=latency_ms
+        )
+
+    return app
+
+
+def _log_error(settings: Settings, request_id: str, eid: int, version: str, exc: Exception) -> None:
+    log_event(
+        settings.log_dir,
+        "risk_service.jsonl",
+        event="score_error",
+        request_id=request_id,
+        eid=eid,
+        model_version=version,
+        error_type=type(exc).__name__,
+    )
