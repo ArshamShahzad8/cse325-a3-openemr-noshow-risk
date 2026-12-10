@@ -50,6 +50,8 @@ Optional: put the Kaggle "Medical Appointment No Shows" file at `data/KaggleV2-M
 | `DB_PATH` | `data/openemr_sim.db` | SQLite file |
 | `RISK_SERVICE_URL` | `http://127.0.0.1:8000` | used by the scheduler client |
 | `RISK_TIMEOUT_MS` | `300` | client timeout |
+| `RISK_API_KEY` | _(empty)_ | shared key for `/score` (`X-API-Key`); empty = auth off, local dev only |
+| `AI_ENABLED` | `true` | `false` = never call the AI, the rule decides |
 | `LOG_DIR` | `logs` | JSON-lines logs |
 | `MODEL_DIR` | `data/models` | `gbm.joblib`, `logreg.joblib` |
 | `MOCK_SCORE`, `MOCK_DELAY_MS`, `MOCK_FAIL` | `0.30`, `0`, `false` | mock model behaviour |
@@ -80,7 +82,10 @@ uvicorn risk_service.app:create_app --factory --port 8000
 
 ## Test and lint
 
+TC-01..TC-39 suite: `tests/testcases/` (results in `docs/test_summary.md`).
+
 ```powershell
+python -m pytest -v --cov=scheduler --cov=risk_service --cov=data_access --cov-report=term-missing
 python -m pytest
 python -m pytest --cov=risk_service --cov=scheduler --cov=data_access --cov=config
 ruff check .

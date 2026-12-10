@@ -1,6 +1,6 @@
 # PROJECT_STATUS — OpenEMR No-Show Risk Assistant
 
-_Last updated: 2026-12-11 (task 2: overbooking source rule, privacy filter, §8 comparison). Update this file at the end of every task and commit it._
+_Last updated: 2026-12-11 (task 3: TC-01..TC-39 test suite, defects D2–D10). Update this file at the end of every task and commit it._
 
 ## 1. Project summary
 
@@ -10,8 +10,9 @@ calls the FastAPI risk service in the background with a 300 ms timeout and maps 
 to LOW, MEDIUM or HIGH. Only the eid is sent; a privacy filter strips everything else.
 Scores near a threshold are flagged for review. Any HIGH band raises reminder priority,
 and an overbooking slot is suggested when a session has 2 or more AI-sourced HIGH
-appointments. If the AI fails, a deterministic rule is used, so a booking never waits for
-or fails because of the AI.
+appointments. If the AI fails or is switched off (`AI_ENABLED`), a deterministic rule is
+used, so a booking never waits for or fails because of the AI. `/score` can require an
+API key. Review decisions and policy changes are role-checked.
 
 ## 2. Who owns what
 
@@ -35,7 +36,10 @@ or fails because of the AI.
 | 2026-12-11 | Aarsham (with Claude Code) | §8 filled with the A1/A2 comparison; I2 assigned to Raheel | `PROJECT_STATUS.md` | `5c37366` |
 | 2026-12-11 | Aarsham (with Claude Code) | README: tested on Python 3.13.5, privacy filter documented | `README.md` | `d87030d` |
 | 2026-12-11 | Aarsham (with Claude Code) | Test/coverage/lint results recorded, AI log entry 2 | `PROJECT_STATUS.md`, `docs/ai-log.md`, `README.md` | `e429f56` |
-| 2026-12-11 | Aarsham (with Claude Code) | Deleted stale `data/openemr_sim.db`, recreated it with the new schema, closed I6 | `PROJECT_STATUS.md` (DB is gitignored) | see `git log -1 -- PROJECT_STATUS.md` |
+| 2026-12-11 | Aarsham (with Claude Code) | Deleted stale `data/openemr_sim.db`, recreated it with the new schema, closed I6 | `PROJECT_STATUS.md` (DB is gitignored) | `397380c` |
+| 2026-12-11 | Aarsham (with Claude Code) | TC-01..TC-39 suite (groups A–G, UI not run, eval blocked); first run 10 failed / 85 passed / 5 skipped | `tests/testcases/*`, `docs/test_runs/run1_initial.txt` | `861f582` |
+| 2026-12-11 | Aarsham (with Claude Code) | Fixes D2–D10 (one commit each; see §5) | see §5 | `fb0e979`, `761e69c`, `997654c`, `3c50045`, `5de848a`, `74d353e`, `1f5943b`, `55a52f6`, `aa84189` |
+| 2026-12-11 | Aarsham (with Claude Code) | Final run 95 passed / 5 skipped; test summary, status, README, AI log | `docs/test_summary.md`, `docs/test_runs/run3_final.txt`, `PROJECT_STATUS.md`, `README.md`, `docs/ai-log.md` | see `git log -1 -- docs/test_summary.md` |
 
 ## 4. In progress / next steps (ordered)
 
@@ -47,13 +51,20 @@ or fails because of the AI.
    `data/models/`.
 3. **Raheel:** implement `eval/evaluate.py`: ROC-AUC, PR-AUC, Brier score, calibration, and
    recall per band at 0.20 and 0.45. Write the results to `eval/results/*.json`.
-4. **Aarsham:** add unit tests for `validator.py`, `features.py` (leakage: same-day and
-   future appointments excluded) and `booking_service.validate()`.
+4. **Aarsham:** add unit tests for `validator.py` and for leakage in `features.py`
+   (same-day and future appointments excluded). `booking_service.validate()` is now
+   covered by TC-01..04.
 5. **Aarsham:** add an integration test that runs with `ACTIVE_MODEL=gbm` once an
    artifact exists.
 6. **Both:** compare the §8 rows still marked _to fill_ with the A1–A2 documents.
 7. **Aarsham:** add a schema version check or migration, so a future schema change does not repeat I6.
-8. **Both:** install Python 3.11 and re-run all tests on it (only 3.13.5 has been tested so
+8. **Raheel:** implement `eval/evaluate.py` so TC-38/39 can be unblocked. Their exact
+   assertions must come from the A1/A2 test plan.
+9. **Both:** compare the TC-01..39 adaptations in `tests/testcases/` with the original
+   A1/A2 test-plan wording (not available while writing them).
+10. **Aarsham:** decide whether an empty `RISK_API_KEY` should refuse to start instead
+    of turning auth off (I7).
+11. **Both:** install Python 3.11 and re-run all tests on it (only 3.13.5 has been tested so
    far, see §5).
 
 ## 5. Known issues and defects found
@@ -66,6 +77,17 @@ or fails because of the AI.
 | I3 | 2026-12-11 | Observed in the demo: with `--no-service` (nothing on port 9), the client waited until the 300 ms timeout (`round_trip_ms=318.444`) instead of failing fast. On Windows a refused localhost connection did not return early here. The behaviour is still correct (fallback used, booking unaffected). | Note only |
 | I4 | 2026-12-11 | `gbm` / `logreg` adapters are placeholders. With `ACTIVE_MODEL=gbm` the service returns 503 and every booking falls back to the rule. | Open until training is done |
 | I6 | 2026-12-11 | There are no schema migrations. `init_db` uses `CREATE TABLE IF NOT EXISTS`, so a DB created before task 2 keeps the old columns. A local `data/openemr_sim.db` exists with the old `openemr_postcalendar_events` (no `pc_hometext`) and 0 rows. Booking into it would fail on the missing column. Fix: delete it (it is gitignored and is recreated). `demo.db` and the test DBs are recreated on every run. | **Closed 2026-12-11.** The stale `data/openemr_sim.db` was deleted and recreated with `python -m scripts.demo_run --db data/openemr_sim.db` (exit 0). `PRAGMA table_info` shows `pc_hometext` in `openemr_postcalendar_events` and `reminder_priority` in `noshow_risk_prediction`. The DB now holds the demo seed (5 events, 1 prediction). The lack of migrations is still a risk for future schema changes (next step 7). |
+| D2 | 2026-12-11, TC-08 | **No AI feature flag.** `Settings` had no `ai_enabled`, so there was no way to switch the AI off and run rule-only. Cause: the feature was never implemented. | Fixed in `fb0e979`: `AI_ENABLED` env flag; `BookingWorkflow(ai_enabled=False)` never calls the client and the rule decides. Retest: group B 13 passed; final run passed. |
+| D3 | 2026-12-11, TC-18 | **A review decision could not be saved.** `ai_review_log` rows were created, but no code could record a reviewer's decision (`ModuleNotFoundError: scheduler.access`). Cause: review workflow not implemented. | Fixed in `761e69c`: `scheduler/access.py` (roles, deny by default) and `scheduler/review_service.py` (CONFIRM/OVERRIDE_*, saves reviewer_id + reviewed_at; clinician/admin only). Retest: group D 5 passed. |
+| D4 | 2026-12-11, TC-34 | **No access control on admin functions.** Anyone with DB access could change the policy thresholds, and there was no role check. Cause: not implemented. | Fixed in `997654c`: `scheduler/admin_service.py`, admin role only; invalid combinations (e.g. high ≤ medium) are rolled back. Retest: TC-34 passed. |
+| D5 | 2026-12-11, TC-22 | **Malformed stored data was reported as a model failure.** A row written without BookingService validation (empty start time, `pc_time="not-a-date"`, date `2026-13-45`) made `FeatureBuilder` raise `ValueError`. The service answered **503 "model unavailable"** instead of **422 invalid input** (`assert 503 == 422`). Cause: `app.py` caught it in the generic model-failure branch. | Fixed in `3c50045` (`risk_service/app.py` only; `features.py` untouched): a `ValueError` from feature building becomes `InputValidationError` → 422; the model is never called. Retest: TC-22 3 passed. |
+| D6 | 2026-12-11, TC-23 | **The client accepted out-of-contract output.** A response with `band_hint: "PURPLE"` (valid score 0.5) was returned as a valid `RiskResult`. Cause: the client checked the score range but not the band. | Fixed in `5de848a`: `HttpRiskClient` accepts only LOW/MEDIUM/HIGH, else returns None → rule. Retest: TC-23 passed. |
+| D7 | 2026-12-11, TC-24 | **The service accepted sensitive fields.** `POST /score {eid, fname, phone_cell, DOB}` returned **200**: pydantic ignored the extras. While fixing it, I found that FastAPI's default 422 body echoes the rejected values (`"input":"Jane"`). TC-24 was tightened, failed first, then the fix was applied. | Fixed in `74d353e`: `ScoreRequest` uses `extra="forbid"` (422), and a validation handler returns field names and error types only. Retest: TC-24 passed. |
+| D8 | 2026-12-11, TC-25 | **No authentication on `/score`.** Any caller could score any eid (`Settings` had no `risk_api_key`). Cause: not implemented. | Fixed in `1f5943b`: `RISK_API_KEY` → `X-API-Key` checked in middleware before the body is read, constant-time compare, 401 logged as `auth_failed` without the key. The client sends the key, and the demo uses a random per-run key. Retest: group E 8 passed. |
+| D9 | 2026-12-11, TC-30 | **Test defect, not a product defect.** TC-30 seeded patient P-NEW at DR-1 09:00, then booked P-NEW2 into the same slot. The double-booking check correctly refused it (`BookingValidationError`). | Fixed in `55a52f6`: the second booking moved to 10:00; assertions unchanged. Retest: group F 11 passed. |
+| D10 | 2026-12-11, TC-32 (passed in run 1, failed in run 2 with 18/20 AI-sourced, then failed 1 of 6 repeats) | **Concurrent bookings pushed AI calls toward the 300 ms timeout.** With SQLite's default rollback journal, the risk service's reads block while the scheduler commits. In a diagnostic of 10 runs × 20 concurrent bookings, the slowest round trip was 294.0 ms and service-side time up to 266.6 ms; occasionally a call passed 300 ms and fell back to the rule. | Fixed in `aa84189`: WAL + `synchronous=NORMAL` in `data_access/db.py`. Same diagnostic with WAL: round-trip p95 139.5 → 68.5 ms, max 294.0 → 164.3 ms. Retest: TC-32 passed 10 of 10 repeats; final run passed. |
+| I7 | 2026-12-11 | If `RISK_API_KEY` is empty, API-key auth is **off** (convenient for local dev; tests set a key explicitly). That is not safe for a deployment. | Open (next step 10) |
+| I8 | 2026-12-11 | Under 20 concurrent bookings, a single `book()` call still took up to 805.4 ms (p95 343.4 ms) with WAL in the diagnostic. This is SQLite write serialisation, not the AI: TC-15 shows `book()` < 300 ms while the AI is busy. Fine for a prototype; a real OpenEMR uses MySQL. | Note only |
 | I5 | 2026-12-11 | The first AI call in each demo run took 124–134 ms round trip even with the mock delay at 0. Most of this is probably connection setup, which has not been profiled. | Note only |
 
 ## 6. Real measured results so far
@@ -75,6 +97,13 @@ and evaluation are placeholders, and the mock model's score is a configured cons
 
 | Result | Value | Source |
 |---|---|---|
+| **TC-01..39 final run (task 3)** | 95 passed, 5 skipped, 0 failed in 40.49s. By TC id: 34 passed, 0 failed, 2 blocked (TC-38/39), 3 not run (TC-35..37) | `docs/test_runs/run3_final.txt`, `docs/test_summary.md` |
+| TC-01..39 first run (task 3) | 10 failed, 85 passed, 5 skipped in 49.58s (8 TC ids failed) | `docs/test_runs/run1_initial.txt` |
+| Coverage (task 3, `--cov=scheduler --cov=risk_service --cov=data_access`) | 97% total (702 statements, 23 missed) | `docs/test_runs/run3_final.txt` |
+| Lint (task 3) | `ruff check .`: All checks passed! | same file |
+| TC-31 latency, 100 sequential `/score` (mock, local) | failures 0; p50 8.663 ms; p95 13.792 ms; max 64.566 ms | `logs/perf/tc31_latency.json` (gitignored; regenerated by the test) |
+| TC-32, 20 concurrent | 20/20 `/score` answered in 147.486 ms wall; 20/20 bookings AI-sourced, 227.669 ms wall, 1 overbooking suggestion | `logs/perf/tc32_concurrency.json` |
+| D10 diagnostic (10 runs × 20 concurrent bookings) | rollback journal: round trip p95 139.5 / max 294.0 ms, service p95 112.5 / max 266.6 ms, book() max 1462.1 ms. WAL: 68.5 / 164.3, 45.3 / 146.0, 674.0 ms. After the fix in code: 47.6 / 160.1, 32.9 / 108.6, 805.4 ms | console output of a scratch diagnostic script (not committed) |
 | Test suite (task 2) | 16 passed in 8.35s (13 unit: 10 boundary cases + 3 tests; 3 integration cases) | `python -m pytest -v --cov=... --cov-report=term-missing` (Python 3.13.5, pytest 8.3.4, 2026-12-11) |
 | Coverage (task 2) | 87% total (684 statements, 92 missed). `policy_engine.py` 100%, `privacy_filter.py` 100%, `risk_client.py` 93% | same run |
 | Lint (task 2) | `ruff check .`: All checks passed! `ruff format --check .`: 37 files already formatted | ruff 0.8.6 |
@@ -99,8 +128,9 @@ py -3.13 -m venv .venv            # tested on 3.13.5; 3.11 untested (I1)
 python -m pip install -r requirements.txt
 python -m scripts.demo_run
 python -m scripts.demo_run --mock-delay-ms 800
-python -m pytest --cov=risk_service --cov=scheduler --cov=data_access --cov=config --cov-report=term-missing
+python -m pytest -v --cov=scheduler --cov=risk_service --cov=data_access --cov-report=term-missing
 ruff check .
+$env:AI_ENABLED = "false"; python -m scripts.demo_run   # rule only, AI never called
 uvicorn risk_service.app:create_app --factory --port 8000
 ```
 
@@ -129,3 +159,8 @@ been compared yet.
 | Rule fallback never triggers human review | Review is defined only by how close a score is to a threshold, and the rule produces no score | _to fill_ |
 | Default `ACTIVE_MODEL=mock` | No trained artifact exists yet | _to fill_ |
 | Extra files beyond the spec: `scheduler/workflow.py`, `scheduler/privacy_filter.py`, `risk_service/server.py`, `config/json_logger.py`, `pyproject.toml` | Post-save orchestration, the privacy filter, a test/demo server helper, a log whitelist that enforces "never log names", and tool config | _to fill_ |
+| `AI_ENABLED` feature flag (default on); off → rule only, AI never called (D2) | Required by TC-08 | _to fill_ |
+| Roles: receptionist (none), clinician (review decisions), admin (review + policy settings); deny by default (D3, D4) | Required by TC-18 and TC-34; simulates OpenEMR ACL | _to fill_ |
+| Optional shared API key on `/score` (`X-API-Key`) (D8) | Required by TC-25; empty key = auth off for local dev (I7) | _to fill_ |
+| SQLite in WAL mode with `synchronous=NORMAL` (D10) | Keeps AI calls inside the 300 ms budget under concurrent bookings; only the last commits can be lost on power failure | _to fill_ |
+| `/score` refuses unknown fields (422) and never echoes rejected values (D7) | Data minimisation at the service as well as the client | _to fill_ |

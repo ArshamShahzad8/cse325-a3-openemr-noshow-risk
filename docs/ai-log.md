@@ -63,3 +63,32 @@ the team checked or changed. Add an entry for every AI session.
   just before, and the tests were re-run (15 passed) before committing. No work was lost.
 - **Results:** see PROJECT_STATUS.md §6 (16 passed, 87% coverage, ruff clean).
 - **Human verification:** _to be filled in by the team._
+
+---
+
+## Entry 3 — 2026-12-11 — TC-01..TC-39 test suite and defect fixes
+
+- **Tool:** Claude Code (model Claude Opus 5.5), desktop app
+- **Run by:** Member 2 (Aarsham)
+- **Prompt (summary):**
+  - Write pytest tests adapted from TC-01..39, keeping the TC ids, for groups A–G.
+  - UI tests TC-35..37: "Not run". Eval tests TC-38/39: "Blocked".
+  - Use the mock model. Run coverage and ruff, and show the raw output.
+  - Do not weaken failing tests. Log each failure as a defect, fix it, commit per fix,
+    and retest.
+  - Write `docs/test_summary.md` from the real run only.
+- **Note:** the AI did not have the original TC wording. The tests were written from the
+  short descriptions in the prompt and must be checked against the A1/A2 test plan.
+- **Result:** first run 10 failed / 85 passed / 5 skipped. Fixes D2–D9 followed, then a
+  re-run showed TC-32 failing intermittently (D10, SQLite lock contention, diagnosed with
+  measurements before fixing). Final run: 95 passed / 5 skipped. Raw output is in
+  `docs/test_runs/`.
+- **Tests changed after being written (and why):**
+  - **TC-24 was made stricter.** It now also checks that the 422 body does not echo the
+    rejected values. The new assertion was seen failing before the fix.
+  - **TC-30 test data was corrected (D9).** The test had booked into its own occupied slot.
+  - No assertion was removed or loosened.
+- **AI mistake:** the D7 commit message first claimed "groups A+E all passed" while
+  TC-25 was still failing. The message of that local, unpushed commit was amended to the
+  true result (25 passed, 1 failed) before continuing.
+- **Human verification:** _to be filled in by the team._
