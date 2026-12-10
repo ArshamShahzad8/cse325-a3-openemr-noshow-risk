@@ -17,6 +17,14 @@ def open_connection(db_path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path), timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    if str(db_path) != ":memory:":
+        # WAL: readers (the risk service) are not blocked while the scheduler commits,
+        # and commits are cheaper. Without it, lock contention under 20 concurrent
+        # bookings pushed AI round trips to ~294 ms, next to the 300 ms timeout (D10).
+        # synchronous=NORMAL in WAL is crash-safe; only the last commits can be lost on
+        # power failure, never corrupted.
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA synchronous = NORMAL")
     return conn
 
 

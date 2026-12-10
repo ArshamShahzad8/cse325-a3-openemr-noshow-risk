@@ -5,6 +5,8 @@
 data/*.csv
 data/*.db
 *.db
+*.db-wal
+*.db-shm
 *.sqlite3
 
 # Logs
