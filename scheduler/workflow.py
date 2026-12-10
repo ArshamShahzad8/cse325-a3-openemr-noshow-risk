@@ -79,11 +79,14 @@ class BookingWorkflow:
             # privacy filter strips everything except eid before anything is sent.
             context = AppointmentRepository(conn).get_event_row(eid) or {}
         start = time.perf_counter()
-        result = (
-            self.risk_client.score(eid, request_id=request_id, context=context)
-            if self.ai_enabled
-            else None  # AI switched off: the AI is never called, the rule decides
-        )
+        result, failure = None, None
+        if self.ai_enabled:  # AI switched off: the AI is never called, the rule decides
+            detailed = getattr(self.risk_client, "score_detailed", None)
+            if detailed is not None:
+                outcome = detailed(eid, request_id=request_id, context=context)
+                result, failure = outcome.result, outcome.failure
+            else:  # plain RiskClientInterface (e.g. test stubs): no failure reason
+                result = self.risk_client.score(eid, request_id=request_id, context=context)
         round_trip_ms = round((time.perf_counter() - start) * 1000.0, 3)
 
         with connect(self.db_path) as conn:
@@ -94,7 +97,7 @@ class BookingWorkflow:
                 date.fromisoformat(appt.pc_eventDate) - date.fromisoformat(appt.pc_time[:10])
             ).days
             prior_noshows = appts.count_prior_noshows(appt.pc_pid, appt.pc_eventDate)
-            decision = decide(result, prior_noshows, lead_days, thresholds)
+            decision = decide(result, prior_noshows, lead_days, thresholds, failure=failure)
 
             prediction_id = PredictionRepository(conn).insert(
                 request_id=request_id,

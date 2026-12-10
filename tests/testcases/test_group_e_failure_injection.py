@@ -61,10 +61,16 @@ def test_tc22_partial_input_bypassing_first_check_is_rejected(cfg, start, booked
 
 
 def test_tc23_rule_violating_output_blocked(cfg, service, http_client, workflow):
+    """Invalid model output is never used: the rule decides (fallback kept) AND the case is
+    flagged for human review with review_reason 'ai_output_invalid' (A3 decision; differs
+    from A1 F4). Ordinary unavailability (service down) is NOT flagged."""
     # (a) model returns 1.7 -> service refuses, scheduler falls back, 1.7 is never stored
     srv = service(CountingModel(score=1.7))
     _, result = book_and_wait(workflow(http_client(srv.url)), req())
     assert result.decision.source == "RULE"
+    assert result.decision.fallback_used is True
+    assert result.decision.needs_review is True
+    assert result.decision.review_reason == "ai_output_invalid"
     assert all(
         r["score"] is None for r in rows(cfg.db_path, "SELECT score FROM noshow_risk_prediction")
     )
@@ -76,13 +82,14 @@ def test_tc23_rule_violating_output_blocked(cfg, service, http_client, workflow)
     nan_app = TestClient(create_app(cfg, model=CountingModel(score=math.nan)))
     assert nan_app.post("/score", json={"eid": eid}).status_code == 503
 
-    # (c) a (compromised/buggy) service answering out-of-contract is rejected by the client
+    # (c) a (compromised/buggy) service answering out-of-contract is rejected by the client,
+    #     and the booking that got such an answer is flagged for review
     bad_bodies = [
         {"score": 1.7, "band_hint": "HIGH", "model_version": "x", "latency_ms": 1},
         {"score": -0.1, "band_hint": "LOW", "model_version": "x", "latency_ms": 1},
         {"score": 0.5, "band_hint": "PURPLE", "model_version": "x", "latency_ms": 1},
     ]
-    for body in bad_bodies:
+    for i, body in enumerate(bad_bodies):
         transport = httpx.MockTransport(lambda request, b=body: httpx.Response(200, json=b))
         client = HttpRiskClient(
             "http://risk.test",
@@ -90,6 +97,18 @@ def test_tc23_rule_violating_output_blocked(cfg, service, http_client, workflow)
             log_dir=cfg.log_dir,
         )
         assert client.score(1) is None, body
+        _, flagged = book_and_wait(workflow(client), req(start=f"{12 + i}:00"))
+        assert (flagged.decision.source, flagged.decision.needs_review) == ("RULE", True), body
+        assert flagged.decision.review_reason == "ai_output_invalid", body
+
+    # (d) contrast: the service simply being down is a fallback WITHOUT review
+    _, down = book_and_wait(workflow(http_client(DEAD_URL)), req(start="16:00"))
+    assert (down.decision.source, down.decision.needs_review) == ("RULE", False)
+
+    reviews = rows(cfg.db_path, "SELECT reason FROM ai_review_log")
+    assert [r["reason"] for r in reviews] == ["ai_output_invalid"] * 4
+    flagged_rows = rows(cfg.db_path, "SELECT * FROM noshow_risk_prediction WHERE needs_review = 1")
+    assert len(flagged_rows) == 4 and all(r["source"] == "RULE" for r in flagged_rows)
 
 
 def test_tc24_sensitive_field_rejected_and_not_logged(cfg, service, http_client):

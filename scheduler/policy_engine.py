@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from config.settings import PolicyThresholds
 from scheduler.fallback_rule import fallback_band
-from scheduler.risk_client import RiskResult
+from scheduler.risk_client import AI_OUTPUT_INVALID, RiskResult
 
 # 0.20 - 0.15 == 0.05000000000000002 in IEEE floats; without a tolerance a score exactly
 # 0.05 below a threshold would not be flagged.
@@ -59,16 +59,20 @@ def decide(
     prior_noshows: int,
     lead_days: int,
     t: PolicyThresholds,
+    failure: str | None = None,
 ) -> PolicyDecision:
     if result is None:
         band = fallback_band(prior_noshows, lead_days)
+        # Invalid model output signals a model fault: keep the fallback, but put the case in
+        # the review queue. Plain unavailability (timeout, down, AI off) is not reviewed.
+        invalid = failure == AI_OUTPUT_INVALID
         return PolicyDecision(
             band=band,
             source="RULE",
             score=None,
             model_version=None,
-            needs_review=False,
-            review_reason=None,
+            needs_review=invalid,
+            review_reason=AI_OUTPUT_INVALID if invalid else None,
             fallback_used=True,
             reminder_priority=reminder_priority_for(band),
             counts_for_overbooking=False,

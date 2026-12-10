@@ -26,6 +26,7 @@ from risk_service.models.base import RiskModel
 from risk_service.registry import load_model
 from risk_service.validator import (
     InputValidationError,
+    OutputValidationError,
     validate_eid,
     validate_features,
     validate_score,
@@ -128,9 +129,18 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
         except AppointmentNotFoundError as exc:
             _log_error(settings, request_id, body.eid, m.version, exc)
             raise HTTPException(status_code=404, detail="appointment not found") from exc
-        except Exception as exc:  # model failure or OutputValidationError
+        except OutputValidationError as exc:  # model answered, but out of contract
             _log_error(settings, request_id, body.eid, m.version, exc)
-            raise HTTPException(status_code=503, detail="model unavailable") from exc
+            raise HTTPException(
+                status_code=503,
+                detail={"error": "ai_output_invalid", "message": "model output failed validation"},
+            ) from exc
+        except Exception as exc:  # model crashed / not trained / other failure
+            _log_error(settings, request_id, body.eid, m.version, exc)
+            raise HTTPException(
+                status_code=503,
+                detail={"error": "model_unavailable", "message": "model unavailable"},
+            ) from exc
 
         if value >= thresholds.high:
             band_hint = "HIGH"
