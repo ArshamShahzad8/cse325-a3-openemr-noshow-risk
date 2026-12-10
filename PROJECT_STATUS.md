@@ -28,7 +28,7 @@ the AI.
 | 2026-12-11 | Aarsham (with Claude Code) | Risk service: 14-field feature builder, validator, RiskModel protocol, mock/gbm/logreg adapters, registry, FastAPI `/score` + `/health` | `risk_service/*` | `1a28c12` |
 | 2026-12-11 | Aarsham (with Claude Code) | Scheduler: booking validate/insert, HttpRiskClient (300 ms, None on failure), fallback rule, policy engine, post-save background workflow | `scheduler/*` | `bd62afa` |
 | 2026-12-11 | Aarsham (with Claude Code) | Demo script, uvicorn background-server helper, training/eval placeholders, unit + integration tests | `scripts/demo_run.py`, `risk_service/server.py`, `training/*`, `eval/*`, `tests/*` | `2368758` |
-| 2026-12-11 | Aarsham (with Claude Code) | README, AI log, this status file | `README.md`, `docs/ai-log.md`, `PROJECT_STATUS.md` | see `git log` (the commit that adds this file) |
+| 2026-12-11 | Aarsham (with Claude Code) | README, AI log, this status file | `README.md`, `docs/ai-log.md`, `PROJECT_STATUS.md` | `bb8c0e9` |
 
 ## 4. In progress / next steps (ordered)
 
