@@ -1,6 +1,6 @@
 # PROJECT_STATUS — OpenEMR No-Show Risk Assistant
 
-_Last updated: 2026-12-11 (task 4: test plan with RQ mapping, failure injection report). Update this file at the end of every task and commit it._
+_Last updated: 2026-12-11 (task 5: fixes for I9, I10 and invalid AI output; RQ-03 reminder list; RQ-10 retention). Update this file at the end of every task and commit it._
 
 ## 1. Project summary
 
@@ -42,6 +42,12 @@ API key. Review decisions and policy changes are role-checked.
 | 2026-12-11 | Aarsham (with Claude Code) | Final run 95 passed / 5 skipped; test summary, status, README, AI log | `docs/test_summary.md`, `docs/test_runs/run3_final.txt`, `PROJECT_STATUS.md`, `README.md`, `docs/ai-log.md` | `b9d7b67` |
 | 2026-12-11 | Aarsham (with Claude Code) | Test plan: TC-01..39 mapped to RQ-01..11; new RQ-12..16; coverage gaps listed | `docs/test_plan.md` | `e62ab25` |
 | 2026-12-11 | Aarsham (with Claude Code) | Failure injection report TC-20..25 from a fresh demo + pytest re-run (8 passed); found I9, I10 | `docs/failure_injection.md` | `af55528` |
+| 2026-12-11 | Aarsham (with Claude Code) | I10 fix: refused sensitive-data request logged (`sensitive_data_refused`, names only) + `admin_incident` for admin review | `risk_service/app.py`, `data_access/schema.sql`, `data_access/repositories.py`, `scheduler/admin_service.py`, `scheduler/access.py`, `config/json_logger.py`, `scheduler/privacy_filter.py`, TC-24 | `417e0ee` |
+| 2026-12-11 | Aarsham (with Claude Code) | Invalid AI output: fallback kept + `needs_review`, `review_reason=ai_output_invalid` | `risk_service/app.py`, `scheduler/risk_client.py`, `scheduler/policy_engine.py`, `scheduler/workflow.py`, TC-23 | `c6bfd49` |
+| 2026-12-11 | Aarsham (with Claude Code) | I9 fix: late service result logged as `late_discarded` (client sends `X-Client-Timeout-Ms`) | `risk_service/app.py`, `scheduler/risk_client.py`, TC-21 | `963a3d9` |
+| 2026-12-11 | Aarsham (with Claude Code) | RQ-03: reminder call list (band, then date/time) | `scheduler/reminder_list.py`, `tests/integration/test_reminder_list.py` | `c1dcd0b` |
+| 2026-12-11 | Aarsham (with Claude Code) | RQ-10: 24-month retention job for predictions | `scheduler/retention.py`, `scripts/retention_job.py`, `config/json_logger.py`, `tests/integration/test_retention.py` | `30949b3` |
+| 2026-12-11 | Aarsham (with Claude Code) | Full run 98 passed / 5 skipped, 96% coverage; test plan + failure injection run 2 | `docs/test_runs/run4_task5.txt`, `docs/test_plan.md`, `docs/failure_injection.md` | `e729860`, `e8b69b9` |
 
 ## 4. In progress / next steps (ordered)
 
@@ -67,12 +73,16 @@ API key. Review decisions and policy changes are role-checked.
    assertions must come from the A1/A2 test plan.
 9. **Both:** compare the TC-01..39 adaptations in `tests/testcases/` with the original
    A1/A2 test-plan wording (not available while writing them).
-9b. **Both:** close the requirement gaps listed in `docs/test_plan.md`. RQ-04 (top-3
-    factors) is not implemented. RQ-02, RQ-03, RQ-08 and RQ-10 are partial: no display,
-    no reminder ordering, no activation gate, no retention. Confirm the new RQ-12..16
+9b. **Raheel (owner, not done):** RQ-04 (top-3 factors per prediction) and RQ-08 (model
+    activation gate: an unevaluated model must not become active). RQ-02 (band display in
+    the UI) is **deferred to Assignment 4 (A1 milestone M3)** and is not part of the A3
+    prototype. RQ-03 and RQ-10 are done (task 5). **Both:** confirm the new RQ-12..16
     against Assignment 1.
-9c. **Aarsham:** I9 (late service score log) and I10 (unlogged 422 on sensitive
-    fields). Decide whether invalid model output (TC-23) should alert a human.
+9c. **Aarsham:** schedule `python -m scripts.retention_job` (daily) on the deployment
+    host. So far it only runs when started by hand or from the tests.
+9d. **Aarsham:** I9 limit: the service compares only its own processing time with the
+    client budget, so a result that is late only because of network time is still logged
+    as `score`. Acceptable for the prototype; revisit if the service moves to another host.
 10. **Aarsham:** decide whether an empty `RISK_API_KEY` should refuse to start instead
     of turning auth off (I7).
 11. **Both:** install Python 3.11 and re-run all tests on it (only 3.13.5 has been tested so
@@ -99,8 +109,8 @@ API key. Review decisions and policy changes are role-checked.
 | D10 | 2026-12-11, TC-32 (passed in run 1, failed in run 2 with 18/20 AI-sourced, then failed 1 of 6 repeats) | **Concurrent bookings pushed AI calls toward the 300 ms timeout.** With SQLite's default rollback journal, the risk service's reads block while the scheduler commits. In a diagnostic of 10 runs × 20 concurrent bookings, the slowest round trip was 294.0 ms and service-side time up to 266.6 ms; occasionally a call passed 300 ms and fell back to the rule. | Fixed in `aa84189`: WAL + `synchronous=NORMAL` in `data_access/db.py`. Same diagnostic with WAL: round-trip p95 139.5 → 68.5 ms, max 294.0 → 164.3 ms. Retest: TC-32 passed 10 of 10 repeats; final run passed. |
 | I7 | 2026-12-11 | If `RISK_API_KEY` is empty, API-key auth is **off** (convenient for local dev; tests set a key explicitly). That is not safe for a deployment. | Open (next step 10) |
 | I8 | 2026-12-11 | Under 20 concurrent bookings, a single `book()` call still took up to 805.4 ms (p95 343.4 ms) with WAL in the diagnostic. This is SQLite write serialisation, not the AI: TC-15 shows `book()` < 300 ms while the AI is busy. Fine for a prototype; a real OpenEMR uses MySQL. | Note only |
-| I9 | 2026-12-11, failure-injection re-run (TC-21) | After a client timeout the service still finishes and logs a normal `score` event (802.671 ms in the demo, 1021.585 ms in pytest) for the same `request_id`, although the scheduler stored `RULE`. The service log alone suggests the AI answered. The late score is never used. | Open (logging clarity; e.g. log `client_timeout` or cancel work on disconnect) |
-| I10 | 2026-12-11, failure-injection re-run (TC-24) | A direct `POST /score` carrying `fname`/`phone_cell`/`DOB` is refused with 422 but **writes no log line**, so there is no audit trail of the attempt. The client-side `privacy_mask` covers only the scheduler path. | Open |
+| I9 | 2026-12-11, failure-injection re-run (TC-21) | After a client timeout the service still finishes and logs a normal `score` event (802.671 ms in the demo, 1021.585 ms in pytest) for the same `request_id`, although the scheduler stored `RULE`. The service log alone suggests the AI answered. The late score is never used. | **Closed** 2026-12-11: fix `963a3d9`. Late results are logged as `late_discarded` / `ClientTimeoutExceeded` without score/band/source. Retest: TC-21 passed; demo shows `late_discarded` at 804.659 ms. Limit: see §4 step 9d |
+| I10 | 2026-12-11, failure-injection re-run (TC-24) | A direct `POST /score` carrying `fname`/`phone_cell`/`DOB` is refused with 422 but **writes no log line**, so there is no audit trail of the attempt. The client-side `privacy_mask` covers only the scheduler path. | **Closed** 2026-12-11: fix `417e0ee`. Logged as `sensitive_data_refused` (field names only) plus an OPEN `admin_incident` for admin review (A1 F6). Retest: TC-24 passed |
 | I5 | 2026-12-11 | The first AI call in each demo run took 124–134 ms round trip even with the mock delay at 0. Most of this is probably connection setup, which has not been profiled. | Note only |
 
 ## 6. Real measured results so far
@@ -111,6 +121,8 @@ and evaluation are placeholders, and the mock model's score is a configured cons
 | Result | Value | Source |
 |---|---|---|
 | Failure-injection re-run (task 4) | demo `--no-service`: RULE HIGH, round trip 316.854 ms; `--mock-delay-ms 800`: RULE HIGH, 313.158 ms; `--mock-score 1.7`: RULE HIGH, `OutputValidationError`, 249.091 ms; default: AI MEDIUM, 57.084 ms. Group E pytest: 8 passed in 6.46s. `ai_review_log` rows in all scenarios: 0 | `docs/failure_injection.md` |
+| **Full run after task 5** (`docs/test_runs/run4_task5.txt`) | **98 passed, 5 skipped, 0 failed in 41.78s; coverage 96% (811 statements, 31 missed); ruff: all checks passed** | `docs/test_runs/run4_task5.txt` |
+| Failure-injection run 2 (task 5) | demo `--mock-delay-ms 800`: RULE HIGH, round trip 329.367 ms, service `late_discarded` at 804.659 ms; demo `--mock-score 1.7`: RULE HIGH, `needs_review=1`, `ai_output_invalid`, round trip 41.281 ms; group E pytest: 8 passed in 7.54s; TC-24: 1 OPEN admin incident | `docs/failure_injection.md` |
 | **TC-01..39 final run (task 3)** | 95 passed, 5 skipped, 0 failed in 40.49s. By TC id: 34 passed, 0 failed, 2 blocked (TC-38/39), 3 not run (TC-35..37) | `docs/test_runs/run3_final.txt`, `docs/test_summary.md` |
 | TC-01..39 first run (task 3) | 10 failed, 85 passed, 5 skipped in 49.58s (8 TC ids failed) | `docs/test_runs/run1_initial.txt` |
 | Coverage (task 3, `--cov=scheduler --cov=risk_service --cov=data_access`) | 97% total (702 statements, 23 missed) | `docs/test_runs/run3_final.txt` |
@@ -146,6 +158,7 @@ python -m pytest -v --cov=scheduler --cov=risk_service --cov=data_access --cov-r
 ruff check .
 $env:AI_ENABLED = "false"; python -m scripts.demo_run   # rule only, AI never called
 uvicorn risk_service.app:create_app --factory --port 8000
+python -m scripts.retention_job   # RQ-10: delete predictions older than 24 months (DB_PATH)
 ```
 
 ## 8. Decisions and changes from Assignments 1–2
@@ -178,3 +191,10 @@ been compared yet.
 | Optional shared API key on `/score` (`X-API-Key`) (D8) | Required by TC-25; empty key = auth off for local dev (I7) | _to fill_ |
 | SQLite in WAL mode with `synchronous=NORMAL` (D10) | Keeps AI calls inside the 300 ms budget under concurrent bookings; only the last commits can be lost on power failure | _to fill_ |
 | `/score` refuses unknown fields (422) and never echoes rejected values (D7) | Data minimisation at the service as well as the client | _to fill_ |
+| Invalid AI output (score outside [0,1], NaN, unknown band, service `OutputValidationError`): keep the rule fallback **and** set `needs_review=1`, `review_reason="ai_output_invalid"`, so the case appears in the review queue. Plain unavailability (timeout, service down, wrong key, AI off) is still not reviewed | TC-23 in the A3 test suite expects the case to be flagged for review, and invalid output signals a model fault | **Change from A1 (failure scenario F4 said no human was needed)** |
+| A direct `/score` request carrying extra (possibly sensitive) fields is refused (422), logged as `sensitive_data_refused` with field names only, and opens an `admin_incident` that only the admin role can list | A1 failure scenario F6 requires incident review by an administrator | **Same as A1 (F6)**; the `admin_incident` table is new in A3 |
+| After a client timeout, the service logs its late result as `late_discarded` (client sends its budget in `X-Client-Timeout-Ms`) | So a result the scheduler never used cannot be read as an AI answer (I9) | New in A3 |
+| Reminder call list: band HIGH (AI and RULE) → MEDIUM → LOW → unscored, then date, start time, eid; latest prediction only; cancelled excluded; ids only, no contact data | RQ-03; RULE HIGH counts for reminders (task 2 decision) | _to fill_ |
+| Retention: predictions created more than 24 calendar months ago are deleted (exactly 24 months is kept); their `ai_review_log` rows are deleted in the same transaction; appointments are never touched | RQ-10. Review rows reference the prediction (foreign key) and mean nothing without it. **Team to confirm** that review decisions need not be kept longer as an audit record | _to fill_ |
+| RQ-02 (band display in the UI) deferred to Assignment 4 (A1 milestone M3) | Not part of the A3 prototype (no UI) | **Change of scope for A3**; same milestone as A1 |
+| RQ-04 (top-3 factors) and RQ-08 (activation gate) owned by Member 1 (Raheel) | Both depend on the trained model and evaluation | _to fill_ |
