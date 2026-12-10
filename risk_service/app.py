@@ -12,7 +12,9 @@ import time
 import uuid
 
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, StrictInt
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, StrictInt
 
 from config.json_logger import log_event
 from config.settings import Settings, get_settings, load_policy_thresholds
@@ -30,6 +32,10 @@ from risk_service.validator import (
 
 
 class ScoreRequest(BaseModel):
+    # Only the eid is accepted. Any extra field (name, phone, DOB, free text...) is
+    # refused with 422 instead of being silently ignored (data minimisation, TC-24).
+    model_config = ConfigDict(extra="forbid")
+
     eid: StrictInt
 
 
@@ -50,6 +56,16 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
     with connect(settings.db_path) as conn:
         init_db(conn)
         ModelVersionRepository(conn).set_active(model.version, settings.active_model)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default 422 body echoes the rejected values ("input"). Return field
+        # names and error types only, so names/phones/DOB are never sent back.
+        fields = [
+            {"field": ".".join(str(p) for p in err.get("loc", ())[1:]), "error": err.get("type")}
+            for err in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": "invalid input", "fields": fields})
 
     @app.get("/health")
     def health() -> dict:

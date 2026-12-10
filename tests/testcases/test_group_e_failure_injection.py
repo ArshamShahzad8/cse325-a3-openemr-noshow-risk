@@ -99,6 +99,7 @@ def test_tc24_sensitive_field_rejected_and_not_logged(cfg, service, http_client)
     resp = app.post("/score", json=payload)
     assert resp.status_code == 422
     assert model.calls == 0
+    assert "Jane" not in resp.text and "0300-1234567" not in resp.text  # not echoed back
     for name in ("scheduler.jsonl", "risk_service.jsonl"):
         text, _ = read_log(cfg.log_dir, name)
         assert "Jane" not in text and "0300-1234567" not in text
