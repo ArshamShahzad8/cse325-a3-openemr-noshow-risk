@@ -34,7 +34,8 @@ or fails because of the AI.
 | 2026-12-11 | Aarsham (with Claude Code) | Privacy filter: only `eid` is sent to the risk service, and a `privacy_mask` event is logged with field names only. `pc_hometext` column added. Unit + integration tests added. | `scheduler/privacy_filter.py`, `scheduler/risk_client.py`, `config/json_logger.py`, `data_access/*`, `scheduler/booking_service.py`, `scheduler/workflow.py`, `scripts/demo_run.py`, `tests/unit/test_privacy_filter.py`, `tests/integration/test_booking_flow.py` | `ccace14` |
 | 2026-12-11 | Aarsham (with Claude Code) | §8 filled with the A1/A2 comparison; I2 assigned to Raheel | `PROJECT_STATUS.md` | `5c37366` |
 | 2026-12-11 | Aarsham (with Claude Code) | README: tested on Python 3.13.5, privacy filter documented | `README.md` | `d87030d` |
-| 2026-12-11 | Aarsham (with Claude Code) | Test/coverage/lint results recorded, AI log entry 2 | `PROJECT_STATUS.md`, `docs/ai-log.md`, `README.md` | see `git log -1 -- PROJECT_STATUS.md` |
+| 2026-12-11 | Aarsham (with Claude Code) | Test/coverage/lint results recorded, AI log entry 2 | `PROJECT_STATUS.md`, `docs/ai-log.md`, `README.md` | `e429f56` |
+| 2026-12-11 | Aarsham (with Claude Code) | Deleted stale `data/openemr_sim.db`, recreated it with the new schema, closed I6 | `PROJECT_STATUS.md` (DB is gitignored) | see `git log -1 -- PROJECT_STATUS.md` |
 
 ## 4. In progress / next steps (ordered)
 
@@ -51,7 +52,7 @@ or fails because of the AI.
 5. **Aarsham:** add an integration test that runs with `ACTIVE_MODEL=gbm` once an
    artifact exists.
 6. **Both:** compare the §8 rows still marked _to fill_ with the A1–A2 documents.
-7. **Aarsham:** add a schema version check or migration (see I6).
+7. **Aarsham:** add a schema version check or migration, so a future schema change does not repeat I6.
 8. **Both:** install Python 3.11 and re-run all tests on it (only 3.13.5 has been tested so
    far, see §5).
 
@@ -64,7 +65,7 @@ or fails because of the AI.
 | I2 | 2026-12-11 | The Kaggle CSV has no appointment time (AppointmentDay is always 00:00:00) and no provider id. `hour_of_day`, `provider_noshow_rate` and `provider_appts_same_day` cannot be built from it as they are. Options: use Neighbourhood as a provider proxy, or drop or constant-fill these features at training time. | Open. **Assigned to Member 1 (Raheel)**, who owns `risk_service/features.py` and `training/`. Member 2 does not edit `features.py`. |
 | I3 | 2026-12-11 | Observed in the demo: with `--no-service` (nothing on port 9), the client waited until the 300 ms timeout (`round_trip_ms=318.444`) instead of failing fast. On Windows a refused localhost connection did not return early here. The behaviour is still correct (fallback used, booking unaffected). | Note only |
 | I4 | 2026-12-11 | `gbm` / `logreg` adapters are placeholders. With `ACTIVE_MODEL=gbm` the service returns 503 and every booking falls back to the rule. | Open until training is done |
-| I6 | 2026-12-11 | There are no schema migrations. `init_db` uses `CREATE TABLE IF NOT EXISTS`, so a DB created before task 2 keeps the old columns. A local `data/openemr_sim.db` exists with the old `openemr_postcalendar_events` (no `pc_hometext`) and 0 rows. Booking into it would fail on the missing column. Fix: delete it (it is gitignored and is recreated). `demo.db` and the test DBs are recreated on every run. | Open (not deleted: unknown origin) |
+| I6 | 2026-12-11 | There are no schema migrations. `init_db` uses `CREATE TABLE IF NOT EXISTS`, so a DB created before task 2 keeps the old columns. A local `data/openemr_sim.db` exists with the old `openemr_postcalendar_events` (no `pc_hometext`) and 0 rows. Booking into it would fail on the missing column. Fix: delete it (it is gitignored and is recreated). `demo.db` and the test DBs are recreated on every run. | **Closed 2026-12-11.** The stale `data/openemr_sim.db` was deleted and recreated with `python -m scripts.demo_run --db data/openemr_sim.db` (exit 0). `PRAGMA table_info` shows `pc_hometext` in `openemr_postcalendar_events` and `reminder_priority` in `noshow_risk_prediction`. The DB now holds the demo seed (5 events, 1 prediction). The lack of migrations is still a risk for future schema changes (next step 7). |
 | I5 | 2026-12-11 | The first AI call in each demo run took 124–134 ms round trip even with the mock delay at 0. Most of this is probably connection setup, which has not been profiled. | Note only |
 
 ## 6. Real measured results so far
@@ -79,6 +80,7 @@ and evaluation are placeholders, and the mock model's score is a configured cons
 | Lint (task 2) | `ruff check .`: All checks passed! `ruff format --check .`: 37 files already formatted | ruff 0.8.6 |
 | New test checked against the bug (task 2) | With the `p.source = 'AI'` filter removed for a moment, `test_rule_high_counts_for_reminders_but_not_overbooking` failed at `count_ai_high_in_session(...) == 1`. With the filter restored it passes. | manual check, not committed |
 | Demo, default, after task 2 | AI, MEDIUM, `reminder_priority=STANDARD`; `book()` 36.8 ms; round trip 124.372 ms; `privacy_mask` logged `masked_fields` = 8 event-row field names incl. `pc_hometext` | `python -m scripts.demo_run` + `logs/scheduler.jsonl` |
+| Default DB rebuilt (I6) | `demo_run --db data/openemr_sim.db`: AI, MEDIUM; `book()` 42.5 ms; round trip 76.198 ms; new columns present | console output + `PRAGMA table_info` |
 | Test suite (scaffold) | 14 passed | `python -m pytest -q` (Python 3.13.5, 2026-12-11) |
 | Coverage (scaffold) | 86% total (638 statements, 89 missed) | `pytest --cov=...` terminal report |
 | Demo, default (mock 0.30) | AI, MEDIUM, review=False; `book()` returned in 24.0 ms; round trip 133.778 ms | `python -m scripts.demo_run`, output on console + `logs/scheduler.jsonl` |
