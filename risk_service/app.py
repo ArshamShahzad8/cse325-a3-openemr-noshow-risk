@@ -17,10 +17,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictInt
 
-from config.json_logger import log_event
+from config.json_logger import log_event, safe_field_name
 from config.settings import Settings, get_settings, load_policy_thresholds
 from data_access.db import connect, init_db
-from data_access.repositories import ModelVersionRepository
+from data_access.repositories import AdminIncidentRepository, ModelVersionRepository
 from risk_service.features import AppointmentNotFoundError, FeatureBuilder
 from risk_service.models.base import RiskModel
 from risk_service.registry import load_model
@@ -83,6 +83,24 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
             {"field": ".".join(str(p) for p in err.get("loc", ())[1:]), "error": err.get("type")}
             for err in exc.errors()
         ]
+        # I10 / A1 F6: extra fields (names, phone, DOB, free text...) were sent to the AI.
+        # Refuse, log the field NAMES (never values) and open an incident for an admin.
+        refused = sorted(
+            safe_field_name(err["loc"][-1])
+            for err in exc.errors()
+            if err.get("type") == "extra_forbidden" and err.get("loc")
+        )
+        if refused:
+            request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+            log_event(
+                settings.log_dir,
+                "risk_service.jsonl",
+                event="sensitive_data_refused",
+                request_id=request_id,
+                masked_fields=refused,
+            )
+            with connect(settings.db_path) as conn:
+                AdminIncidentRepository(conn).insert("sensitive_data_refused", request_id, refused)
         return JSONResponse(status_code=422, content={"detail": "invalid input", "fields": fields})
 
     @app.get("/health")

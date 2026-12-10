@@ -15,7 +15,7 @@ ADMIN = "admin"
 PERMISSIONS: dict[str, frozenset[str]] = {
     RECEPTIONIST: frozenset(),
     CLINICIAN: frozenset({"review.decide"}),
-    ADMIN: frozenset({"review.decide", "policy.update"}),
+    ADMIN: frozenset({"review.decide", "policy.update", "incident.review"}),
 }
 
 

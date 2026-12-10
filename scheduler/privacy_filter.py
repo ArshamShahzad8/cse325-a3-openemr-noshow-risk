@@ -12,9 +12,10 @@ used by mistake as a key cannot leak through the log either.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+
+from config.json_logger import safe_field_name
 
 ALLOWED_PAYLOAD_FIELDS = frozenset({"eid"})
 
@@ -41,8 +42,6 @@ KNOWN_SENSITIVE_FIELDS = frozenset(
     }
 )
 
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
-
 
 @dataclass(frozen=True)
 class FilterResult:
@@ -52,11 +51,7 @@ class FilterResult:
 
 def sanitize_payload(raw: Mapping[str, object]) -> FilterResult:
     payload = {k: v for k, v in raw.items() if k in ALLOWED_PAYLOAD_FIELDS}
-    masked = sorted(
-        k if isinstance(k, str) and _IDENTIFIER.match(k) else "<non-identifier-key>"
-        for k in raw
-        if k not in ALLOWED_PAYLOAD_FIELDS
-    )
+    masked = sorted(safe_field_name(k) for k in raw if k not in ALLOWED_PAYLOAD_FIELDS)
     eid = payload.get("eid")
     if isinstance(eid, bool) or not isinstance(eid, int):
         # eid must be a plain integer; anything else could be free text in disguise

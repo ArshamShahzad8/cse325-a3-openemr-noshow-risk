@@ -8,7 +8,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from data_access.db import connect
 from risk_service.app import create_app
+from scheduler.access import User
+from scheduler.admin_service import AdminService
 from scheduler.risk_client import HttpRiskClient
 from tests.testcases.helpers import (
     DEAD_URL,
@@ -102,7 +105,28 @@ def test_tc24_sensitive_field_rejected_and_not_logged(cfg, service, http_client)
     assert "Jane" not in resp.text and "0300-1234567" not in resp.text  # not echoed back
     for name in ("scheduler.jsonl", "risk_service.jsonl"):
         text, _ = read_log(cfg.log_dir, name)
-        assert "Jane" not in text and "0300-1234567" not in text
+        assert "Jane" not in text and "0300-1234567" not in text and "1990-04-01" not in text
+
+    # I10 / A1 F6: the refused attempt is logged (field names only) and flagged for an admin
+    _, svc_records = read_log(cfg.log_dir, "risk_service.jsonl")
+    refused = [r for r in svc_records if r["event"] == "sensitive_data_refused"]
+    assert len(refused) == 1, svc_records
+    assert refused[0]["masked_fields"] == ["DOB", "fname", "phone_cell"]
+    incidents = rows(cfg.db_path, "SELECT * FROM admin_incident")
+    assert len(incidents) == 1
+    assert incidents[0]["kind"] == "sensitive_data_refused"
+    assert incidents[0]["field_names"] == "DOB,fname,phone_cell"
+    assert incidents[0]["status"] == "OPEN"
+    assert "Jane" not in str(incidents[0])
+    with connect(cfg.db_path) as conn:
+        admin = AdminService(conn)
+        open_ids = [i["id"] for i in admin.list_open_incidents(User("a-1", "admin"))]
+        assert open_ids == [incidents[0]["id"]]
+        with pytest.raises(PermissionError):
+            admin.list_open_incidents(User("c-1", "clinician"))
+    # an invalid eid alone is ordinary bad input, not a sensitive-data incident
+    assert app.post("/score", json={"eid": "x"}).status_code == 422
+    assert len(rows(cfg.db_path, "SELECT * FROM admin_incident")) == 1
 
     srv = service(CountingModel(score=0.3))
     result = http_client(srv.url).score(eid, context=payload)

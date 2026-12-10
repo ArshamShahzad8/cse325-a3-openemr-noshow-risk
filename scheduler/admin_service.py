@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from config.settings import load_policy_thresholds
+from data_access.repositories import AdminIncidentRepository
 from scheduler.access import User, require
 
 EDITABLE_SETTINGS = frozenset(
@@ -39,3 +40,8 @@ class AdminService:
             self.conn.rollback()
             raise
         self.conn.commit()
+
+    def list_open_incidents(self, user: User) -> list[dict]:
+        """Open security/privacy incidents (e.g. refused sensitive data). Admin only."""
+        require(user, "incident.review")
+        return AdminIncidentRepository(self.conn).list_open()

@@ -7,6 +7,7 @@ cannot end up in the log by accident. Unknown fields raise ValueError.
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +29,13 @@ ALLOWED_FIELDS = frozenset(
 )
 
 _lock = threading.Lock()
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+
+def safe_field_name(key: object) -> str:
+    """A field NAME that is safe to log. A key that is not a plain identifier could be a
+    value used as a key (e.g. a phone number), so it is replaced by a placeholder."""
+    return key if isinstance(key, str) and _IDENTIFIER.match(key) else "<non-identifier-key>"
 
 
 def log_event(log_dir: str | Path, filename: str = "events.jsonl", **fields: object) -> dict:

@@ -65,6 +65,19 @@ CREATE TABLE IF NOT EXISTS overbooking_suggestion (
     UNIQUE (pc_aid, session_date, session_part)
 );
 
+-- Security/privacy incidents that need review by an administrator (A1 failure scenario F6).
+-- field_names holds NAMES only, never values.
+CREATE TABLE IF NOT EXISTS admin_incident (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind           TEXT    NOT NULL,
+    request_id     TEXT,
+    field_names    TEXT    NOT NULL DEFAULT '',
+    status         TEXT    NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED')),
+    reviewed_by    TEXT,
+    created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+    reviewed_at    TEXT
+);
+
 CREATE TABLE IF NOT EXISTS risk_policy_settings (
     setting_key    TEXT PRIMARY KEY,
     setting_value  REAL NOT NULL,

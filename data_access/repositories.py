@@ -240,3 +240,21 @@ class ModelVersionRepository:
             "VALUES (?, ?, ?, 1) ON CONFLICT(version) DO UPDATE SET is_active = 1",
             (version, model_type, artifact_path),
         )
+
+
+class AdminIncidentRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    def insert(self, kind: str, request_id: str | None, field_names: list[str]) -> int:
+        cur = self.conn.execute(
+            "INSERT INTO admin_incident (kind, request_id, field_names) VALUES (?, ?, ?)",
+            (kind, request_id, ",".join(field_names)),
+        )
+        return int(cur.lastrowid)
+
+    def list_open(self) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM admin_incident WHERE status = 'OPEN' ORDER BY id"
+        ).fetchall()
+        return [dict(r) for r in rows]
