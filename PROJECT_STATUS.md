@@ -44,8 +44,7 @@ the AI.
    future appointments excluded) and `booking_service.validate()`.
 5. **Aarsham:** add an integration test that runs with `ACTIVE_MODEL=gbm` once an
    artifact exists.
-6. **Both:** decide the open questions in §8. Do rule-fallback HIGH scores count toward
-   overbooking? Is the session definition right?
+6. **Both:** compare the §8 rows still marked _to fill_ with the A1–A2 documents.
 7. **Both:** install Python 3.11 and re-run all tests on it (only 3.13.5 has been tested so
    far, see §5).
 
@@ -55,7 +54,7 @@ the AI.
 |---|---|---|---|
 | D1 | 2026-12-11, while writing the policy engine | Float arithmetic: `0.20 - 0.15` evaluates to `0.05000000000000002`, so a score of exactly 0.15 failed the "within 0.05 of a threshold" review check when compared with `<=`. | Fixed: a 1e-9 tolerance in `scheduler/policy_engine.py`. Covered by `tests/unit/test_policy_engine.py` (case 0.15). |
 | I1 | 2026-12-11 | Python 3.11 is not installed on the development machine (`py -3.11` says no runtime). Everything was tested on Python 3.13.5. The pinned packages declare 3.11 support, but this has not been checked by running them on 3.11. | Open |
-| I2 | 2026-12-11 | The Kaggle CSV has no appointment time (AppointmentDay is always 00:00:00) and no provider id. `hour_of_day`, `provider_noshow_rate` and `provider_appts_same_day` cannot be built from it as they are. Options: use Neighbourhood as a provider proxy, or drop or constant-fill these features at training time. | Open (Raheel) |
+| I2 | 2026-12-11 | The Kaggle CSV has no appointment time (AppointmentDay is always 00:00:00) and no provider id. `hour_of_day`, `provider_noshow_rate` and `provider_appts_same_day` cannot be built from it as they are. Options: use Neighbourhood as a provider proxy, or drop or constant-fill these features at training time. | Open. **Assigned to Member 1 (Raheel)**, who owns `risk_service/features.py` and `training/`. Member 2 does not edit `features.py`. |
 | I3 | 2026-12-11 | Observed in the demo: with `--no-service` (nothing on port 9), the client waited until the 300 ms timeout (`round_trip_ms=318.444`) instead of failing fast. On Windows a refused localhost connection did not return early here. The behaviour is still correct (fallback used, booking unaffected). | Note only |
 | I4 | 2026-12-11 | `gbm` / `logreg` adapters are placeholders. With `ACTIVE_MODEL=gbm` the service returns 503 and every booking falls back to the rule. | Open until training is done |
 | I5 | 2026-12-11 | The first AI call in each demo run took 124–134 ms round trip even with the mock delay at 0. Most of this is probably connection setup, which has not been profiled. | Note only |
@@ -93,20 +92,26 @@ uvicorn risk_service.app:create_app --factory --port 8000
 
 ## 8. Decisions and changes from Assignments 1–2
 
-The rows below are decisions made while building the scaffold. The team must still
-compare each one with the Assignment 1–2 design documents. Fill in the "A1–A2 said"
-column; nothing has been assumed about it here.
+"Same as A1/A2", "new in A3" and "change from A1" are the team's own comparison against
+the Assignment 1–2 documents (filled in 2026-12-11). Rows still marked _to fill_ have not
+been compared yet.
 
-| Decision | Reason | A1–A2 said |
+| Decision | Reason | Compared with A1–A2 |
 |---|---|---|
+| Thresholds: MEDIUM ≥ 0.20, HIGH ≥ 0.45 (`risk_policy_settings`) | Carried over from the design | **Same as A1/A2** |
+| Review zone: score within ±0.05 of a threshold, boundaries inclusive (1e-9 float tolerance, see D1) | Carried over; the tolerance is an implementation detail | **Same as A1/A2** |
+| Risk client timeout of 300 ms; on failure it returns None and the deterministic rule is used | Carried over | **Same as A1/A2** |
+| Overbooking suggestion needs ≥ 2 HIGH in a session, with a cap of 1 per session (policy check + `UNIQUE(pc_aid, session_date, session_part)`) | Carried over; the UNIQUE constraint also stops duplicates when assessments run at the same time | **Same as A1/A2** |
+| A **session** is one provider, one date and one half-day (AM before 12:00, PM from 12:00) | The overbooking rule needs a session unit | **New decision in A3** (A1 did not define it) |
+| RULE (fallback) HIGH bands are **excluded** from overbooking. They still raise reminder priority (`reminder_priority = PRIORITY`). Only AI-sourced HIGH counts toward the ≥ 2 rule. | The rule is coarse, and overbooking is the riskiest action the system can suggest | **New decision in A3** (replaces the scaffold's first choice, which counted RULE HIGH) |
+| Python simulation of OpenEMR scheduling instead of PHP inside OpenEMR | Deadline; the brief allows a faithful simulation; interfaces are unchanged (OpenEMR table and column names, AppointmentService validate/insert, the `/score` contract) | **Change from A1** |
+| Developed and tested on **Python 3.13.5** instead of 3.11 | Python 3.11 is not installed on the development machine (see I1) | **Change from A1/A2 target** |
+| Privacy filter (allowlist): only `eid` is sent to the risk service. Names, phone, DOB, `pc_hometext` and unknown fields are stripped. The masking event is logged with field names only. | Data minimisation; the service rebuilds features from history by eid | _to fill_ |
 | Scoring runs in a background thread after the booking commits (`scheduler/workflow.py`) | This is how "a booking never waits for or fails because of the AI" is enforced. The integration test checks that `book()` returns in under 300 ms even with a 1000 ms model. | _to fill_ |
-| A **session** is one provider, one date and one half-day (AM before 12:00, PM from 12:00) | Overbooking needs a session unit, and the spec did not define one. | _to fill_ |
-| HIGH bands from the rule fallback **count** toward the overbooking rule (latest prediction per appointment; cancelled appointments excluded) | Follows the literal rule "≥2 High in a session". This is open for team review because the rule is conservative and may over-suggest. | _to fill_ |
-| Cap of 1 suggestion per session is enforced twice: by the policy check and by a `UNIQUE(pc_aid, session_date, session_part)` constraint | Stops duplicates if two assessments run at the same time | _to fill_ |
 | The fallback rule yields only HIGH or LOW (never MEDIUM) | The spec defines only the HIGH condition | _to fill_ |
-| The 14 features come from appointment history only, with no demographics (see `risk_service/features.py`) | Spec: "appointment history -> FeatureVector, no names". Kaggle demographic columns (age, SMS, etc.) are not used yet. | _to fill_ |
+| The 14 features come from appointment history only, with no demographics (see `risk_service/features.py`, owned by Raheel) | Spec: "appointment history -> FeatureVector, no names" | _to fill_ |
 | History is taken strictly before the appointment's date | Prevents label leakage | _to fill_ |
 | `latency_ms` in the DB and scheduler log is the **client round-trip** time. The service log records its own internal latency. | The round trip also covers timeouts and fallbacks | _to fill_ |
 | Rule fallback never triggers human review | Review is defined only by how close a score is to a threshold, and the rule produces no score | _to fill_ |
 | Default `ACTIVE_MODEL=mock` | No trained artifact exists yet | _to fill_ |
-| Extra files beyond the spec: `scheduler/workflow.py`, `risk_service/server.py`, `config/json_logger.py`, `pyproject.toml` | Post-save orchestration, a test/demo server helper, and a log whitelist that enforces "never log names" | _to fill_ |
+| Extra files beyond the spec: `scheduler/workflow.py`, `scheduler/privacy_filter.py`, `risk_service/server.py`, `config/json_logger.py`, `pyproject.toml` | Post-save orchestration, the privacy filter, a test/demo server helper, a log whitelist that enforces "never log names", and tool config | _to fill_ |
