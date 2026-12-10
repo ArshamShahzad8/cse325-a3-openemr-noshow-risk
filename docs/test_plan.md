@@ -1,8 +1,11 @@
 # Test plan — TC-01..TC-39
 
-**Status column** = result of the final run `docs/test_runs/run3_final.txt` (2026-12-11,
-Python 3.13.5, pytest 8.3.4): 95 passed, 5 skipped, 0 failed. "n/n cases" counts the
-parametrised pytest cases of that TC.
+**Status column** = result of the latest full run `docs/test_runs/run4_task5.txt`
+(2026-12-11, Python 3.13.5, pytest 8.3.4): **98 passed, 5 skipped, 0 failed**, coverage
+96%, ruff clean. (The earlier task-3 run `run3_final.txt` had 95 passed, 5 skipped.) The
+3 extra items are the new RQ-03 / RQ-10 tests listed below the table. TC-21, TC-23 and
+TC-24 were extended for the I9 / invalid-output / I10 fixes; their rows describe the
+extended checks. "n/n cases" counts the parametrised pytest cases of that TC.
 
 > **Mock model notice.** Every test ran on the **mock model** (a configured constant
 > score; `ACTIVE_MODEL=mock`). Group F (TC-26..30) therefore verifies the pipeline
@@ -48,10 +51,10 @@ tests, the **threshold or range** (marked ⟨range⟩).
 | TC-18 | ST | Review decision is saved | mock score 0.22 (review zone); clinician u-7 records CONFIRM | Review row `decision=CONFIRM`, `reviewer_id=u-7`, `reviewed_at` set | RQ-09 | D::test_tc18_review_decision_saved | PASSED |
 | TC-19 | ST | Existing rows are never changed | 3 seeded events + 1 booking; then 1 more booking and a re-score of the first | Old event rows and old prediction rows identical; events +1, predictions +2 (appended) | RQ-16 | D::test_tc19_existing_rows_unchanged | PASSED |
 | TC-20 | FI | Service down | client URL `http://127.0.0.1:9` (no listener) | Booking stored; `source=RULE`, `fallback_used=True`; round trip ⟨range⟩ **< 1500 ms**; prediction `score=NULL` | RQ-07, RQ-11 | E::test_tc20_service_down_falls_back_and_booking_saved | PASSED |
-| TC-21 | FI | Service slow | model delay 1000 ms, timeout 300 ms, mock score 0.9 | Booking stored; `source=RULE`; round trip ⟨range⟩ **< 600 ms** | RQ-06, RQ-07, RQ-11 | E::test_tc21_slow_service_falls_back_within_timeout | PASSED |
+| TC-21 | FI | Service slow | model delay 1000 ms, timeout 300 ms, mock score 0.9 | Booking stored; `source=RULE`; round trip ⟨range⟩ **< 600 ms**; the late service result is logged only as `late_discarded` / `ClientTimeoutExceeded` (no score/band/source), and a fast result is still logged as `score` (I9) | RQ-06, RQ-07, RQ-11 | E::test_tc21_slow_service_falls_back_within_timeout | PASSED |
 | TC-22 | FI | Partial input bypassing the first check | Event row inserted directly (no BookingService): empty start time / `pc_time="not-a-date"` / date `2026-13-45` | `/score` → **422**; model calls **0** | RQ-12 | E::test_tc22_partial_input_bypassing_first_check_is_rejected | PASSED (3/3) |
-| TC-23 | FI | Rule-violating AI output blocked | model returns 1.7; model returns NaN; fake service returns score 1.7 / −0.1 / band "PURPLE" | 1.7: `source=RULE`, no stored score, service log `error_type=OutputValidationError`; NaN → **503**; client returns **None** for all three fake responses | RQ-14, RQ-11 | E::test_tc23_rule_violating_output_blocked | PASSED |
-| TC-24 | FI | Sensitive fields refused | `POST /score {eid, fname:"Jane", phone_cell, DOB}`; then the same data passed as client context | Service **422**, model calls 0, values not in the 422 body nor in logs; via client (privacy filter strips them) → result returned | RQ-10 | E::test_tc24_sensitive_field_rejected_and_not_logged | PASSED |
+| TC-23 | FI | Rule-violating AI output blocked | model returns 1.7; model returns NaN; fake service returns score 1.7 / −0.1 / band "PURPLE" | 1.7: `source=RULE`, `fallback_used`, no stored score, service log `error_type=OutputValidationError`, **`needs_review=1`, `review_reason=ai_output_invalid`**; NaN → **503**; client returns **None** for all three fake responses and each such booking is flagged `ai_output_invalid`; service down → RULE **without** review; exactly 4 `ai_output_invalid` review rows | RQ-14, RQ-11, RQ-09 | E::test_tc23_rule_violating_output_blocked | PASSED |
+| TC-24 | FI | Sensitive fields refused | `POST /score {eid, fname:"Jane", phone_cell, DOB}`; then the same data passed as client context | Service **422**, model calls 0, values not in the 422 body nor in logs; **one `sensitive_data_refused` log event with `masked_fields=["DOB","fname","phone_cell"]`; one OPEN `admin_incident` (`field_names="DOB,fname,phone_cell"`), listed only for the admin role (clinician → `PermissionError`)**; bad `eid` alone → 422 but no incident; via client (privacy filter strips them) → result returned | RQ-10, RQ-13 | E::test_tc24_sensitive_field_rejected_and_not_logged | PASSED |
 | TC-25 | FI | Wrong API key | service with `RISK_API_KEY` = random 32-hex; requests with no key / wrong key / right key | **401 / 401 / 200**; client with wrong key → `None` → booking `source=RULE`; neither key appears in the logs | RQ-13 | E::test_tc25_wrong_api_key_rejected | PASSED |
 | TC-26 | AI | Repeated runs give the same result | same eid (patient with 1 prior no-show); mock 0.37; 10× features, 10× `/score`, 10× assess | **Mock:** 10 identical feature vectors; all results `(0.37, MEDIUM, mock-0.1)`; 10 rows all `(MEDIUM, AI, review False)`. **GBM re-run:** ⟨range⟩ identical scores expected (deterministic model), tolerance not yet defined | RQ-15 | F::test_tc26_ten_repeated_runs_identical | PASSED (mock) — **GBM re-run pending (Member 1)** |
 | TC-27 | AI | Small input change | two appointments differing only by booking time (1 day) and provider | **Mock:** only `lead_days` differs, by exactly 1. **GBM re-run:** ⟨range⟩ max allowed score change **not yet defined** | RQ-15 | F::test_tc27_small_input_change_changes_only_related_feature | PASSED (mock) — **GBM re-run pending (Member 1)** |
@@ -68,6 +71,16 @@ tests, the **threshold or range** (marked ⟨range⟩).
 | TC-38 | AI | Model evaluation (Member 1's eval script) | needs `eval/evaluate.py` + trained model | not defined yet | RQ-08 (*assumed*: the activation gate depends on evaluation results) | H::test_tc38_model_evaluation | **Blocked** - `eval/evaluate.py` is a placeholder |
 | TC-39 | AI | Model evaluation (Member 1's eval script) | as TC-38 | not defined yet | RQ-08 (*assumed*, as TC-38) | H::test_tc39_model_evaluation | **Blocked** - `eval/evaluate.py` is a placeholder |
 
+## Additional tests (outside TC-01..39)
+
+Added in task 5 to close requirement gaps in Member 2's area. Both are deterministic.
+
+| ID | Type | Purpose | Input / precondition | Expected result (exact) | Requirement verified | Test file::function | Status |
+|---|---|---|---|---|---|---|---|
+| RQ03-T1 | IT | Reminder call list order | 11 appointments on 2026-05-04..06: AI/RULE HIGH, MEDIUM, LOW, one re-scored LOW→RULE HIGH, one HIGH→MEDIUM, one cancelled HIGH, one HIGH outside range, one unscored, two HIGH in the same slot; list for 2026-05-04..05 | Exactly `e5 HIGH AI, e11 HIGH RULE, e6 HIGH RULE, e2 HIGH RULE, e1 HIGH AI, e10 MEDIUM AI, e3 MEDIUM AI, e4 LOW AI, e9 unscored`; cancelled e7 and out-of-range e8 absent; first 5 are PRIORITY; entries hold ids/date/time/band only | RQ-03 | `tests/integration/test_reminder_list.py`::test_rq03_reminder_list_exact_order | PASSED |
+| RQ10-T1 | IT | Retention purge | now = 2026-12-11 12:00:00; predictions created 2020-01-01, 2024-12-11 11:59:59, 2024-12-11 12:00:00, 12:00:01, 2026-12-01; a review on the 11:59:59 and on the 2026 row | cut-off `2024-12-11 12:00:00`; 2 predictions + 1 review deleted; kept = the exactly-at-cut-off, +1 s and recent rows; appointment untouched; log `retention_purge` with cutoff and `deleted_count=2`; re-run deletes 0 | RQ-10 | `tests/integration/test_retention.py`::test_rq10_retention_deletes_only_rows_older_than_24_months | PASSED |
+| RQ10-T2 | UT | 24-calendar-month cut-off | 2026-12-11 12:00:00; 2028-02-29 00:00:00 | `2024-12-11 12:00:00`; `2026-02-28 00:00:00` (leap day clamped) | RQ-10 | `tests/integration/test_retention.py`::test_rq10_cutoff_is_24_calendar_months | PASSED |
+
 ## AI test thresholds
 
 | TC | Mock run (done) | Real GBM run (Member 1, pending) |
@@ -82,15 +95,15 @@ tests, the **threshold or range** (marked ⟨range⟩).
 | RQ | Requirement (Assignment 1) | Covered by | Coverage |
 |---|---|---|---|
 | RQ-01 | Score stored | TC-09, TC-16 | Covered |
-| RQ-02 | Band display | TC-06, TC-29 (band logic); TC-35..37 (UI, not run) | **Partial**: band computation only; display untested (no UI) |
-| RQ-03 | Reminder order | TC-06, TC-16 (`reminder_priority` set and stored) | **Partial**: the priority flag exists, but no reminder list or order is implemented or tested |
-| RQ-04 | Top-3 factors | — | **Not covered**: not implemented, no test |
+| RQ-02 | Band display | TC-06, TC-29 (band logic); TC-35..37 (UI, not run) | **Deferred to Assignment 4 (A1 milestone M3)**: not part of the A3 prototype. Band computation is covered; the UI display is not built |
+| RQ-03 | Reminder order | TC-06, TC-16 (`reminder_priority`); RQ03-T1 (call list order) | **Covered** (task 5): `scheduler/reminder_list.py` |
+| RQ-04 | Top-3 factors | — | **Not done. Owner: Member 1 (Raheel).** Not implemented, no test |
 | RQ-05 | Overbooking cap | TC-07, TC-32 | Covered |
 | RQ-06 | 300 ms p95 | TC-14, TC-21, TC-31, TC-32 | Covered for the mock; must be re-measured with the GBM |
 | RQ-07 | Booking works when AI is down | TC-08, TC-14, TC-15, TC-20, TC-21 | Covered |
-| RQ-08 | Model activation gate | TC-10 (config swap); TC-38/39 (blocked) | **Partial**: models can be swapped by config, but no gate stops an unevaluated model |
+| RQ-08 | Model activation gate | TC-10 (config swap); TC-38/39 (blocked) | **Not done. Owner: Member 1 (Raheel).** Models can be swapped by config, but no gate stops an unevaluated model |
 | RQ-09 | Human approval | TC-12, TC-13, TC-18, TC-29, TC-34 | Covered (service level; no UI) |
-| RQ-10 | Privacy / retention | TC-17, TC-24 (+ `tests/unit/test_privacy_filter.py`) | **Partial**: privacy covered; retention not implemented or tested |
+| RQ-10 | Privacy / retention | TC-17, TC-24 (+ `tests/unit/test_privacy_filter.py`); RQ10-T1, RQ10-T2 | **Covered** (task 5): privacy + 24-month retention job (`scheduler/retention.py`, `scripts/retention_job.py`). Not yet scheduled to run automatically |
 | RQ-11 | Fallback rule | TC-06, TC-08, TC-11, TC-20, TC-21, TC-23, TC-30 | Covered |
 
 ## New requirement IDs (added in A3, not in Assignment 1)
