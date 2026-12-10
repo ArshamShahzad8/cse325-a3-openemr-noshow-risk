@@ -105,5 +105,7 @@ def test_tc30_patient_with_no_history(cfg, service, http_client, workflow):
     assert http_client(srv.url).score(eid) is not None
 
     # AI unavailable: the rule treats a new patient with a short lead time as LOW
-    _, result = book_and_wait(workflow(http_client(DEAD_URL)), req(pid="P-NEW2"))
+    _, result = book_and_wait(
+        workflow(http_client(DEAD_URL)), req(pid="P-NEW2", start="10:00")
+    )  # 09:00 is taken by P-NEW (D9)
     assert (result.decision.source, result.decision.band) == ("RULE", "LOW")
