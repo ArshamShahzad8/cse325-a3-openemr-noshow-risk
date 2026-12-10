@@ -34,3 +34,32 @@ the team checked or changed. Add an entry for every AI session.
   session is one provider, one date and one half-day (AM/PM). Rule-fallback HIGH counts
   toward overbooking. The 14 features use appointment history only.
 - **Human verification:** _to be filled in by the team after reviewing the code._
+
+---
+
+## Entry 2 — 2026-12-11 — overbooking source rule, privacy filter, status §8
+
+- **Tool:** Claude Code (model Claude Opus 5.5), desktop app
+- **Run by:** Member 2 (Aarsham)
+- **Prompt (summary):**
+  1. RULE HIGH counts for reminder priority but not for overbooking; only AI HIGH
+     counts. Add a unit test.
+  2. Add a privacy filter that strips names, phone, DOB and free text (`pc_hometext`)
+     before anything is sent to the risk service. Log the masking event with field
+     names only. Add a test.
+  3. Fill the §8 comparison with A1/A2.
+  4. README: state tested on Python 3.13.5.
+  5. Do not touch `risk_service/features.py` (Raheel's); assign I2 to him.
+  6. Run pytest with coverage and ruff, update the status file, and commit each step.
+- **Output:** commits `e95ba66`, `ccace14`, `5c37366`, `d87030d` and the final status
+  commit. `risk_service/features.py` is unchanged (`git diff --quiet HEAD --
+  risk_service/features.py`).
+- **Design choice by the AI:** the privacy filter is an allowlist (only `eid` passes) and
+  runs inside `HttpRiskClient`, the only path out to the service. The workflow passes
+  the full saved event row so the filter is exercised on every booking.
+- **Process incident:** while checking that the new unit test fails without the fix, the
+  AI ran `git checkout` on `data_access/repositories.py`. That also discarded its own
+  uncommitted step-1 edits to that file. The edits were restored from a backup copy made
+  just before, and the tests were re-run (15 passed) before committing. No work was lost.
+- **Results:** see PROJECT_STATUS.md §6 (16 passed, 87% coverage, ruff clean).
+- **Human verification:** _to be filled in by the team._

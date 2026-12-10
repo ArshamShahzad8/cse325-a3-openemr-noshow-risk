@@ -91,7 +91,7 @@ ruff format --check .
 
 `logs/scheduler.jsonl` and `logs/risk_service.jsonl` hold one JSON object per event:
 `ts, event, request_id, eid, score, band, source (AI/RULE), model_version, latency_ms,
-fallback_used`, plus `error_type` (the exception class name only). `config/json_logger.py`
+fallback_used`, plus `error_type` (the exception class name only) and `masked_fields`. `config/json_logger.py`
 refuses any other field, so names, phones and keys cannot be logged.
 
 Before any call to the risk service, `scheduler/privacy_filter.py` strips everything
