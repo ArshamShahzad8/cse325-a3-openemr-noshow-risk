@@ -1,0 +1,434 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.5, pytest-8.3.4, pluggy-1.7.0 -- D:\Semester 7\SCD\Assignments\LabAssignments(AfterMid)\SCD-Assignment-03\cse325-a3-openemr-noshow-risk\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\Semester 7\SCD\Assignments\LabAssignments(AfterMid)\SCD-Assignment-03\cse325-a3-openemr-noshow-risk
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, cov-6.0.0
+collecting ... collected 100 items
+
+tests/integration/test_booking_flow.py::test_booking_is_saved_and_scored_or_falls_back[model0-AI-HIGH] PASSED [  1%]
+tests/integration/test_booking_flow.py::test_booking_is_saved_and_scored_or_falls_back[model1-RULE-LOW] PASSED [  2%]
+tests/integration/test_booking_flow.py::test_booking_is_saved_and_scored_or_falls_back[model2-RULE-LOW] PASSED [  3%]
+tests/testcases/test_group_a_validation.py::test_tc01_valid_booking_accepted_and_stored PASSED [  4%]
+tests/testcases/test_group_a_validation.py::test_tc02_missing_required_field_rejected[pc_pid] PASSED [  5%]
+tests/testcases/test_group_a_validation.py::test_tc02_missing_required_field_rejected[pc_aid] PASSED [  6%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_eventDate-2026-02-30] PASSED [  7%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_eventDate-04/05/2026] PASSED [  8%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_startTime-25:00] PASSED [  9%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_startTime-9am] PASSED [ 10%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_time-yesterday] PASSED [ 11%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_eventDate-2026-04-01] PASSED [ 12%]
+tests/testcases/test_group_a_validation.py::test_tc04_double_booking_rejected PASSED [ 13%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload0] PASSED [ 14%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload1] PASSED [ 15%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload2] PASSED [ 16%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload3] PASSED [ 17%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload4] PASSED [ 18%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload5] PASSED [ 19%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload6] PASSED [ 20%]
+tests/testcases/test_group_a_validation.py::test_tc05b_score_api_unknown_eid_is_404 PASSED [ 21%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.0-LOW-STANDARD] PASSED [ 22%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.199-LOW-STANDARD] PASSED [ 23%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.2-MEDIUM-STANDARD] PASSED [ 24%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.449-MEDIUM-STANDARD] PASSED [ 25%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.45-HIGH-PRIORITY] PASSED [ 26%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[1.0-HIGH-PRIORITY] PASSED [ 27%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[0-0-LOW] PASSED [ 28%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[0-14-LOW] PASSED [ 29%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[0-15-HIGH] PASSED [ 30%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[1-0-HIGH] PASSED [ 31%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[3-30-HIGH] PASSED [ 32%]
+tests/testcases/test_group_b_business_rules.py::test_tc07_rule_breaking_output_blocked PASSED [ 33%]
+tests/testcases/test_group_b_business_rules.py::test_tc08_ai_flag_off_uses_rule_without_calling_ai FAILED [ 34%]
+tests/testcases/test_group_c_adapter.py::test_tc09_result_has_required_fields PASSED [ 35%]
+tests/testcases/test_group_c_adapter.py::test_tc10_provider_swap_via_active_model_only PASSED [ 36%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[not-json] PASSED [ 37%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[list] PASSED [ 38%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[no-score] PASSED [ 39%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[score-not-number] PASSED [ 40%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[no-latency] PASSED [ 41%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[http-500] PASSED [ 42%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.15] PASSED [ 43%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.2] PASSED [ 44%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.25] PASSED [ 45%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.4] PASSED [ 46%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.45] PASSED [ 47%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.5] PASSED [ 48%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.0] PASSED [ 49%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.14] PASSED [ 50%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.3] PASSED [ 51%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.51] PASSED [ 52%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[1.0] PASSED [ 53%]
+tests/testcases/test_group_c_adapter.py::test_tc14_timeout_300ms PASSED  [ 54%]
+tests/testcases/test_group_d_integration.py::test_tc15_booking_saved_before_scoring PASSED [ 55%]
+tests/testcases/test_group_d_integration.py::test_tc16_stored_metadata PASSED [ 56%]
+tests/testcases/test_group_d_integration.py::test_tc17_safe_logs PASSED  [ 57%]
+tests/testcases/test_group_d_integration.py::test_tc18_review_decision_saved FAILED [ 58%]
+tests/testcases/test_group_d_integration.py::test_tc19_existing_rows_unchanged PASSED [ 59%]
+tests/testcases/test_group_e_failure_injection.py::test_tc20_service_down_falls_back_and_booking_saved PASSED [ 60%]
+tests/testcases/test_group_e_failure_injection.py::test_tc21_slow_service_falls_back_within_timeout PASSED [ 61%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[no-start-time] FAILED [ 62%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-pc_time] FAILED [ 63%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-event-date] FAILED [ 64%]
+tests/testcases/test_group_e_failure_injection.py::test_tc23_rule_violating_output_blocked FAILED [ 65%]
+tests/testcases/test_group_e_failure_injection.py::test_tc24_sensitive_field_rejected_and_not_logged FAILED [ 66%]
+tests/testcases/test_group_e_failure_injection.py::test_tc25_wrong_api_key_rejected FAILED [ 67%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc26_ten_repeated_runs_identical PASSED [ 68%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc27_small_input_change_changes_only_related_feature PASSED [ 69%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[lead-0] PASSED [ 70%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[lead-730] PASSED [ 71%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[lead-731] PASSED [ 72%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[00:00] PASSED [ 73%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[23:59] PASSED [ 74%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28b_many_prior_noshows PASSED [ 75%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc29_score_exactly_on_threshold[0.2-MEDIUM] PASSED [ 76%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc29_score_exactly_on_threshold[0.45-HIGH] PASSED [ 77%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc30_patient_with_no_history FAILED [ 78%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc31_latency_p95_of_100_requests PASSED [ 79%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc32_twenty_concurrent_requests PASSED [ 80%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc33_secret_scan_repo_and_history PASSED [ 81%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc34_access_control_on_review_and_admin FAILED [ 82%]
+tests/testcases/test_group_h_not_run.py::test_tc35_ui SKIPPED (Not r...) [ 83%]
+tests/testcases/test_group_h_not_run.py::test_tc36_ui SKIPPED (Not r...) [ 84%]
+tests/testcases/test_group_h_not_run.py::test_tc37_ui SKIPPED (Not r...) [ 85%]
+tests/testcases/test_group_h_not_run.py::test_tc38_model_evaluation SKIPPED [ 86%]
+tests/testcases/test_group_h_not_run.py::test_tc39_model_evaluation SKIPPED [ 87%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.0-LOW-False] PASSED [ 88%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.14-LOW-False] PASSED [ 89%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.15-LOW-True] PASSED [ 90%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.2-MEDIUM-True] PASSED [ 91%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.3-MEDIUM-False] PASSED [ 92%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.4-MEDIUM-True] PASSED [ 93%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.45-HIGH-True] PASSED [ 94%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.5-HIGH-True] PASSED [ 95%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.51-HIGH-False] PASSED [ 96%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[1.0-HIGH-False] PASSED [ 97%]
+tests/unit/test_policy_engine.py::test_fallback_and_overbooking_rules PASSED [ 98%]
+tests/unit/test_policy_engine.py::test_rule_high_counts_for_reminders_but_not_overbooking PASSED [ 99%]
+tests/unit/test_privacy_filter.py::test_only_eid_is_sent_and_masking_is_logged_without_values PASSED [100%]
+
+================================== FAILURES ===================================
+_____________ test_tc08_ai_flag_off_uses_rule_without_calling_ai ______________
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc08_ai_flag_off_uses_rul0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+workflow = <function workflow.<locals>.make at 0x00000184B2E31E40>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000184B2B51F30>
+
+    def test_tc08_ai_flag_off_uses_rule_without_calling_ai(cfg, workflow, monkeypatch):
+        """With the AI feature flag OFF, bookings still work, the AI is never called and the
+        deterministic rule decides."""
+        monkeypatch.delenv("AI_ENABLED", raising=False)
+>       assert get_settings().ai_enabled is True  # default ON
+E       AttributeError: 'Settings' object has no attribute 'ai_enabled'
+
+tests\testcases\test_group_b_business_rules.py:70: AttributeError
+_______________________ test_tc18_review_decision_saved _______________________
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc18_review_decision_save0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+service = <function service.<locals>.start at 0x00000184D38476A0>
+http_client = <function http_client.<locals>.make at 0x00000184D3844FE0>
+workflow = <function workflow.<locals>.make at 0x00000184D38477E0>
+
+    def test_tc18_review_decision_saved(cfg, service, http_client, workflow):
+>       from scheduler.access import User
+E       ModuleNotFoundError: No module named 'scheduler.access'
+
+tests\testcases\test_group_d_integration.py:73: ModuleNotFoundError
+__ test_tc22_partial_input_bypassing_first_check_is_rejected[no-start-time] ___
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc22_partial_input_bypass0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+start = '', booked = '2026-04-30 08:00:00', date = '2026-05-04'
+
+    @pytest.mark.parametrize(
+        ("start", "booked", "date"),
+        [
+            ("", "2026-04-30 08:00:00", "2026-05-04"),  # missing start time
+            ("09:00:00", "not-a-date", "2026-05-04"),  # broken booking timestamp
+            ("09:00:00", "2026-04-30 08:00:00", "2026-13-45"),  # impossible date
+        ],
+        ids=["no-start-time", "bad-pc_time", "bad-event-date"],
+    )
+    def test_tc22_partial_input_bypassing_first_check_is_rejected(cfg, start, booked, date):
+        """A row written without BookingService validation must be stopped by the service's
+        own input check (422), not crash as a model failure, and never reach the model."""
+        eid = seed(cfg.db_path, start=start, booked=booked, date=date)
+        model = CountingModel(score=0.3)
+        resp = TestClient(create_app(cfg, model=model)).post("/score", json={"eid": eid})
+>       assert resp.status_code == 422
+E       assert 503 == 422
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests\testcases\test_group_e_failure_injection.py:56: AssertionError
+___ test_tc22_partial_input_bypassing_first_check_is_rejected[bad-pc_time] ____
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc22_partial_input_bypass1\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+start = '09:00:00', booked = 'not-a-date', date = '2026-05-04'
+
+    @pytest.mark.parametrize(
+        ("start", "booked", "date"),
+        [
+            ("", "2026-04-30 08:00:00", "2026-05-04"),  # missing start time
+            ("09:00:00", "not-a-date", "2026-05-04"),  # broken booking timestamp
+            ("09:00:00", "2026-04-30 08:00:00", "2026-13-45"),  # impossible date
+        ],
+        ids=["no-start-time", "bad-pc_time", "bad-event-date"],
+    )
+    def test_tc22_partial_input_bypassing_first_check_is_rejected(cfg, start, booked, date):
+        """A row written without BookingService validation must be stopped by the service's
+        own input check (422), not crash as a model failure, and never reach the model."""
+        eid = seed(cfg.db_path, start=start, booked=booked, date=date)
+        model = CountingModel(score=0.3)
+        resp = TestClient(create_app(cfg, model=model)).post("/score", json={"eid": eid})
+>       assert resp.status_code == 422
+E       assert 503 == 422
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests\testcases\test_group_e_failure_injection.py:56: AssertionError
+__ test_tc22_partial_input_bypassing_first_check_is_rejected[bad-event-date] __
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc22_partial_input_bypass2\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+start = '09:00:00', booked = '2026-04-30 08:00:00', date = '2026-13-45'
+
+    @pytest.mark.parametrize(
+        ("start", "booked", "date"),
+        [
+            ("", "2026-04-30 08:00:00", "2026-05-04"),  # missing start time
+            ("09:00:00", "not-a-date", "2026-05-04"),  # broken booking timestamp
+            ("09:00:00", "2026-04-30 08:00:00", "2026-13-45"),  # impossible date
+        ],
+        ids=["no-start-time", "bad-pc_time", "bad-event-date"],
+    )
+    def test_tc22_partial_input_bypassing_first_check_is_rejected(cfg, start, booked, date):
+        """A row written without BookingService validation must be stopped by the service's
+        own input check (422), not crash as a model failure, and never reach the model."""
+        eid = seed(cfg.db_path, start=start, booked=booked, date=date)
+        model = CountingModel(score=0.3)
+        resp = TestClient(create_app(cfg, model=model)).post("/score", json={"eid": eid})
+>       assert resp.status_code == 422
+E       assert 503 == 422
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+tests\testcases\test_group_e_failure_injection.py:56: AssertionError
+___________________ test_tc23_rule_violating_output_blocked ___________________
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc23_rule_violating_outpu0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+service = <function service.<locals>.start at 0x00000184D37C3920>
+http_client = <function http_client.<locals>.make at 0x00000184D37C14E0>
+workflow = <function workflow.<locals>.make at 0x00000184D37C1620>
+
+    def test_tc23_rule_violating_output_blocked(cfg, service, http_client, workflow):
+        # (a) model returns 1.7 -> service refuses, scheduler falls back, 1.7 is never stored
+        srv = service(CountingModel(score=1.7))
+        _, result = book_and_wait(workflow(http_client(srv.url)), req())
+        assert result.decision.source == "RULE"
+        assert all(
+            r["score"] is None for r in rows(cfg.db_path, "SELECT score FROM noshow_risk_prediction")
+        )
+        _, svc = read_log(cfg.log_dir, "risk_service.jsonl")
+        assert any(r.get("error_type") == "OutputValidationError" for r in svc)
+    
+        # (b) NaN from the model is refused too
+        eid = seed(cfg.db_path, start="11:00:00")
+        nan_app = TestClient(create_app(cfg, model=CountingModel(score=math.nan)))
+        assert nan_app.post("/score", json={"eid": eid}).status_code == 503
+    
+        # (c) a (compromised/buggy) service answering out-of-contract is rejected by the client
+        bad_bodies = [
+            {"score": 1.7, "band_hint": "HIGH", "model_version": "x", "latency_ms": 1},
+            {"score": -0.1, "band_hint": "LOW", "model_version": "x", "latency_ms": 1},
+            {"score": 0.5, "band_hint": "PURPLE", "model_version": "x", "latency_ms": 1},
+        ]
+        for body in bad_bodies:
+            transport = httpx.MockTransport(lambda request, b=body: httpx.Response(200, json=b))
+            client = HttpRiskClient(
+                "http://risk.test",
+                client=httpx.Client(base_url="http://risk.test", transport=transport),
+                log_dir=cfg.log_dir,
+            )
+>           assert client.score(1) is None, body
+E           AssertionError: {'band_hint': 'PURPLE', 'latency_ms': 1, 'model_version': 'x', 'score': 0.5}
+E           assert RiskResult(score=0.5, band_hint='PURPLE', model_version='x', latency_ms=1.0) is None
+E            +  where RiskResult(score=0.5, band_hint='PURPLE', model_version='x', latency_ms=1.0) = score(1)
+E            +    where score = <scheduler.risk_client.HttpRiskClient object at 0x00000184D38530B0>.score
+
+tests\testcases\test_group_e_failure_injection.py:89: AssertionError
+______________ test_tc24_sensitive_field_rejected_and_not_logged ______________
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc24_sensitive_field_reje0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+service = <function service.<locals>.start at 0x00000184D37E2FC0>
+http_client = <function http_client.<locals>.make at 0x00000184D37E36A0>
+
+    def test_tc24_sensitive_field_rejected_and_not_logged(cfg, service, http_client):
+        """Sensitive fields sent straight to the service are refused (not silently accepted),
+        their values never logged; the scheduler client strips them before sending."""
+        eid = seed(cfg.db_path)
+        model = CountingModel(score=0.3)
+        app = TestClient(create_app(cfg, model=model))
+        payload = {"eid": eid, "fname": "Jane", "phone_cell": "0300-1234567", "DOB": "1990-04-01"}
+        resp = app.post("/score", json=payload)
+>       assert resp.status_code == 422
+E       assert 200 == 422
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\testcases\test_group_e_failure_injection.py:100: AssertionError
+______________________ test_tc25_wrong_api_key_rejected _______________________
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc25_wrong_api_key_reject0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+service = <function service.<locals>.start at 0x00000184D5872160>
+http_client = <function http_client.<locals>.make at 0x00000184D5873A60>
+workflow = <function workflow.<locals>.make at 0x00000184D5873420>
+
+    def test_tc25_wrong_api_key_rejected(cfg, service, http_client, workflow):
+        key, wrong = secrets.token_hex(16), secrets.token_hex(16)
+>       settings = replace(cfg, risk_api_key=key)
+
+tests\testcases\test_group_e_failure_injection.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+C:\Users\TECHNORON\AppData\Local\Programs\Python\Python313\Lib\dataclasses.py:1596: in replace
+    return _replace(obj, **changes)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc25_wrong_api_key_reject0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+changes = {'active_model': 'mock', 'db_path': 'C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test_t...\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test_tc25_wrong_api_key_reject0\\logs', 'log_level': 'INFO', ...}
+f = Field(name='mock_fail',type='bool',default=<dataclasses._MISSING_TYPE object at 0x00000184ADC117F0>,default_factory=<d...0000184ADC117F0>,init=True,repr=True,hash=None,compare=True,metadata=mappingproxy({}),kw_only=False,_field_type=_FIELD)
+
+    def _replace(self, /, **changes):
+        # We're going to mutate 'changes', but that's okay because it's a
+        # new dict, even if called with 'replace(self, **my_changes)'.
+    
+        # It's an error to have init=False fields in 'changes'.
+        # If a field is not in 'changes', read its value from the provided 'self'.
+    
+        for f in getattr(self, _FIELDS).values():
+            # Only consider normal fields or InitVars.
+            if f._field_type is _FIELD_CLASSVAR:
+                continue
+    
+            if not f.init:
+                # Error if this field is specified in changes.
+                if f.name in changes:
+                    raise TypeError(f'field {f.name} is declared with '
+                                    f'init=False, it cannot be specified with '
+                                    f'replace()')
+                continue
+    
+            if f.name not in changes:
+                if f._field_type is _FIELD_INITVAR and f.default is MISSING:
+                    raise TypeError(f"InitVar {f.name!r} "
+                                    f'must be specified with replace()')
+                changes[f.name] = getattr(self, f.name)
+    
+        # Create the new object, which calls __init__() and
+        # __post_init__() (if defined), using all of the init fields we've
+        # added and/or left in 'changes'.  If there are values supplied in
+        # changes that aren't fields, this will correctly raise a
+        # TypeError.
+>       return self.__class__(**changes)
+E       TypeError: Settings.__init__() got an unexpected keyword argument 'risk_api_key'
+
+C:\Users\TECHNORON\AppData\Local\Programs\Python\Python313\Lib\dataclasses.py:1630: TypeError
+______________________ test_tc30_patient_with_no_history ______________________
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc30_patient_with_no_hist0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+service = <function service.<locals>.start at 0x00000184D58739C0>
+http_client = <function http_client.<locals>.make at 0x00000184D5870F40>
+workflow = <function workflow.<locals>.make at 0x00000184D5872E80>
+
+    def test_tc30_patient_with_no_history(cfg, service, http_client, workflow):
+        eid = seed(cfg.db_path, pid="P-NEW")
+        with connect(cfg.db_path) as conn:
+            f = FeatureBuilder(conn).build(eid)
+        assert (f.prior_appointments, f.prior_noshows, f.prior_noshow_rate) == (0.0, 0.0, 0.0)
+        assert (f.days_since_last_appt, f.last_appt_was_noshow) == (-1.0, 0.0)
+    
+        srv = service(CountingModel(score=0.3))
+        assert http_client(srv.url).score(eid) is not None
+    
+        # AI unavailable: the rule treats a new patient with a short lead time as LOW
+>       _, result = book_and_wait(workflow(http_client(DEAD_URL)), req(pid="P-NEW2"))
+
+tests\testcases\test_group_f_ai_behaviour.py:108: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\testcases\helpers.py:92: in book_and_wait
+    eid, future = workflow.book(request)
+scheduler\workflow.py:51: in book
+    eid = BookingService(conn).insert(req)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <scheduler.booking_service.BookingService object at 0x00000184D3853AD0>
+req = AppointmentRequest(pc_pid='P-NEW2', pc_aid='DR-1', pc_eventDate='2026-05-04', pc_startTime='09:00', pc_time='2026-04-30 08:00:00', pc_hometext='')
+
+    def insert(self, req: AppointmentRequest) -> int:
+        errors = self.validate(req)
+        if errors:
+>           raise BookingValidationError(errors)
+E           scheduler.booking_service.BookingValidationError: provider already has an appointment in this slot
+
+scheduler\booking_service.py:63: BookingValidationError
+________________ test_tc34_access_control_on_review_and_admin _________________
+
+cfg = Settings(active_model='mock', db_path='C:\\Users\\TECHNORON\\AppData\\Local\\Temp\\pytest-of-TECHNORON\\pytest-8\\test...est-of-TECHNORON\\pytest-8\\test_tc34_access_control_on_re0\\models', mock_score=0.3, mock_delay_ms=0, mock_fail=False)
+service = <function service.<locals>.start at 0x00000184D37E1F80>
+http_client = <function http_client.<locals>.make at 0x00000184D59BD6C0>
+workflow = <function workflow.<locals>.make at 0x00000184D59BF420>
+
+    def test_tc34_access_control_on_review_and_admin(cfg, service, http_client, workflow):
+        from config.settings import load_policy_thresholds
+>       from scheduler.access import User
+E       ModuleNotFoundError: No module named 'scheduler.access'
+
+tests\testcases\test_group_g_nonfunctional.py:153: ModuleNotFoundError
+============================== warnings summary ===============================
+.venv\Lib\site-packages\starlette\testclient.py:40
+  D:\Semester 7\SCD\Assignments\LabAssignments(AfterMid)\SCD-Assignment-03\cse325-a3-openemr-noshow-risk\.venv\Lib\site-packages\starlette\testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/testcases/test_group_c_adapter.py::test_tc10_provider_swap_via_active_model_only
+  D:\Semester 7\SCD\Assignments\LabAssignments(AfterMid)\SCD-Assignment-03\cse325-a3-openemr-noshow-risk\.venv\Lib\site-packages\sklearn\linear_model\_logistic.py:451: OptimizeWarning: Unknown solver options: iprint
+    opt_res = optimize.minimize(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+
+---------- coverage: platform win32, python 3.13.5-final-0 -----------
+Name                              Stmts   Miss  Cover   Missing
+---------------------------------------------------------------
+data_access\__init__.py               0      0   100%
+data_access\db.py                    26      0   100%
+data_access\repositories.py          85      3    96%   212, 215-218
+risk_service\__init__.py              0      0   100%
+risk_service\app.py                  63      0   100%
+risk_service\features.py             57      0   100%
+risk_service\models\__init__.py       0      0   100%
+risk_service\models\base.py           8      0   100%
+risk_service\models\gbm.py           19      5    74%   25-29, 34
+risk_service\models\logreg.py        19      1    95%   31
+risk_service\models\mock.py          17      0   100%
+risk_service\registry.py             18      1    94%   27
+risk_service\server.py               31      1    97%   30
+risk_service\validator.py            29      3    90%   46, 51, 57
+scheduler\__init__.py                 0      0   100%
+scheduler\booking_service.py         64      1    98%   87
+scheduler\fallback_rule.py            6      0   100%
+scheduler\policy_engine.py           41      0   100%
+scheduler\privacy_filter.py          19      0   100%
+scheduler\risk_client.py             44      2    95%   52-54
+scheduler\workflow.py                67      3    96%   58-66
+---------------------------------------------------------------
+TOTAL                               613     20    97%
+
+=========================== short test summary info ===========================
+FAILED tests/testcases/test_group_b_business_rules.py::test_tc08_ai_flag_off_uses_rule_without_calling_ai
+FAILED tests/testcases/test_group_d_integration.py::test_tc18_review_decision_saved
+FAILED tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[no-start-time]
+FAILED tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-pc_time]
+FAILED tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-event-date]
+FAILED tests/testcases/test_group_e_failure_injection.py::test_tc23_rule_violating_output_blocked
+FAILED tests/testcases/test_group_e_failure_injection.py::test_tc24_sensitive_field_rejected_and_not_logged
+FAILED tests/testcases/test_group_e_failure_injection.py::test_tc25_wrong_api_key_rejected
+FAILED tests/testcases/test_group_f_ai_behaviour.py::test_tc30_patient_with_no_history
+FAILED tests/testcases/test_group_g_nonfunctional.py::test_tc34_access_control_on_review_and_admin
+============ 10 failed, 85 passed, 5 skipped, 2 warnings in 49.58s ============
+pytest exit=1
+All checks passed!
+ruff exit=0
