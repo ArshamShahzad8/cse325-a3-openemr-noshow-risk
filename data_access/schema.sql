@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS noshow_risk_prediction (
     latency_ms     REAL,
     fallback_used  INTEGER NOT NULL DEFAULT 0,
     needs_review   INTEGER NOT NULL DEFAULT 0,
+    reminder_priority TEXT NOT NULL DEFAULT 'STANDARD'
+                   CHECK (reminder_priority IN ('STANDARD', 'PRIORITY')),
     created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
     CHECK (score IS NULL OR (score >= 0 AND score <= 1))
 );

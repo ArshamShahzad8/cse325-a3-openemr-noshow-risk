@@ -119,11 +119,12 @@ class PredictionRepository:
         latency_ms: float | None,
         fallback_used: bool,
         needs_review: bool,
+        reminder_priority: str = "STANDARD",
     ) -> int:
         cur = self.conn.execute(
             "INSERT INTO noshow_risk_prediction (request_id, pc_eid, score, band, source, "
-            "model_version, latency_ms, fallback_used, needs_review) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "model_version, latency_ms, fallback_used, needs_review, reminder_priority) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 request_id,
                 pc_eid,
@@ -134,12 +135,17 @@ class PredictionRepository:
                 latency_ms,
                 int(fallback_used),
                 int(needs_review),
+                reminder_priority,
             ),
         )
         return int(cur.lastrowid)
 
-    def count_high_in_session(self, pc_aid: str, session_date: str, session_part: str) -> int:
-        """Count appointments in a session whose LATEST prediction is HIGH (cancelled excluded)."""
+    def count_ai_high_in_session(self, pc_aid: str, session_date: str, session_part: str) -> int:
+        """Appointments in a session whose LATEST prediction is an AI-sourced HIGH.
+
+        RULE (fallback) HIGH predictions are deliberately excluded: they drive reminder
+        priority only, never overbooking. Cancelled appointments are excluded.
+        """
         time_cond = (
             "e.pc_startTime < '12:00:00'"
             if session_part == "AM"
@@ -151,7 +157,7 @@ class PredictionRepository:
             "WHERE e.pc_aid = ? AND e.pc_eventDate = ? AND e.pc_apptstatus != ? "
             f"AND {time_cond} "
             "AND p.id = (SELECT MAX(id) FROM noshow_risk_prediction WHERE pc_eid = e.pc_eid) "
-            "AND p.band = 'HIGH'",
+            "AND p.band = 'HIGH' AND p.source = 'AI'",
             (pc_aid, session_date, CANCELLED),
         ).fetchone()
         return int(row[0])

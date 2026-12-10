@@ -91,13 +91,15 @@ class BookingWorkflow:
                 latency_ms=round_trip_ms,
                 fallback_used=decision.fallback_used,
                 needs_review=decision.needs_review,
+                reminder_priority=decision.reminder_priority,
             )
             if decision.needs_review:
                 ReviewLogRepository(conn).insert(prediction_id, eid, decision.review_reason)
 
             suggestion_id = None
             part = session_part(appt.pc_startTime)
-            high_count = PredictionRepository(conn).count_high_in_session(
+            # Only AI-sourced HIGH counts toward overbooking; RULE HIGH affects reminders only.
+            high_count = PredictionRepository(conn).count_ai_high_in_session(
                 appt.pc_aid, appt.pc_eventDate, part
             )
             overbook = OverbookingRepository(conn)
