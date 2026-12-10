@@ -30,10 +30,11 @@ scheduler (OpenEMR side, no AI)            risk_service (AI, FastAPI)
 
 ## Setup (Windows PowerShell)
 
-Target runtime is Python 3.11. The pinned versions also install on 3.13.
+**Tested on Python 3.13.5** (Windows 10). The original target was Python 3.11, but 3.11 was
+not installed on the development machine, so it has not been tested; see PROJECT_STATUS.md, I1.
 
 ```powershell
-py -3.11 -m venv .venv
+py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 Copy-Item .env.example .env   # optional; every value has a default
@@ -92,5 +93,9 @@ ruff format --check .
 `ts, event, request_id, eid, score, band, source (AI/RULE), model_version, latency_ms,
 fallback_used`, plus `error_type` (the exception class name only). `config/json_logger.py`
 refuses any other field, so names, phones and keys cannot be logged.
+
+Before any call to the risk service, `scheduler/privacy_filter.py` strips everything
+except `eid`. That includes names, phone, DOB, free text (`pc_hometext`) and unknown
+fields. Each strip is logged as a `privacy_mask` event that lists field names, never values.
 
 Project status and the handoff notes are in [PROJECT_STATUS.md](PROJECT_STATUS.md).
