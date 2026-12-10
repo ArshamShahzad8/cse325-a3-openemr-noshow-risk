@@ -8,6 +8,7 @@ Run: uvicorn risk_service.app:create_app --factory --port 8000
 
 from __future__ import annotations
 
+import secrets
 import time
 import uuid
 
@@ -56,6 +57,23 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
     with connect(settings.db_path) as conn:
         init_db(conn)
         ModelVersionRepository(conn).set_active(model.version, settings.active_model)
+
+    @app.middleware("http")
+    async def require_api_key(request: Request, call_next):
+        # Checked before the body is read. The key is compared in constant time and is
+        # never logged. /health stays open for monitoring.
+        if settings.risk_api_key and request.url.path == "/score":
+            supplied = request.headers.get("X-API-Key", "")
+            if not secrets.compare_digest(supplied.encode(), settings.risk_api_key.encode()):
+                log_event(
+                    settings.log_dir,
+                    "risk_service.jsonl",
+                    event="auth_failed",
+                    request_id=request.headers.get("X-Request-ID"),
+                    error_type="InvalidApiKey",
+                )
+                return JSONResponse(status_code=401, content={"detail": "unauthorized"})
+        return await call_next(request)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

@@ -48,6 +48,7 @@ class HttpRiskClient:
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
         client: httpx.Client | None = None,
         log_dir: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         if log_dir is None:
             from config.settings import get_settings
@@ -55,6 +56,7 @@ class HttpRiskClient:
             log_dir = get_settings().log_dir
         self.log_dir = log_dir
         self.timeout_s = timeout_ms / 1000.0
+        self._api_key = api_key
         self._client = client or httpx.Client(base_url=base_url, timeout=self.timeout_s)
 
     def score(
@@ -77,6 +79,8 @@ class HttpRiskClient:
         if "eid" not in filtered.payload:
             return None  # nothing safe to send -> caller uses the fallback rule
         headers = {"X-Request-ID": request_id} if request_id else {}
+        if self._api_key:
+            headers["X-API-Key"] = self._api_key
         try:
             resp = self._client.post(
                 "/score", json=filtered.payload, headers=headers, timeout=self.timeout_s

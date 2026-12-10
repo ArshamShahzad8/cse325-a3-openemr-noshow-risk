@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -60,6 +61,8 @@ def main() -> int:
         db_path=str(db),
         mock_score=settings.mock_score if args.mock_score is None else args.mock_score,
         mock_delay_ms=settings.mock_delay_ms if args.mock_delay_ms is None else args.mock_delay_ms,
+        # one random key per demo run so the API key check is exercised; never printed
+        risk_api_key=settings.risk_api_key or secrets.token_urlsafe(24),
     )
     seed_history(settings.db_path)
 
@@ -70,7 +73,12 @@ def main() -> int:
         server = BackgroundServer(create_app(settings)).start()
         url = server.url
 
-    client = HttpRiskClient(url, timeout_ms=settings.risk_timeout_ms, log_dir=settings.log_dir)
+    client = HttpRiskClient(
+        url,
+        timeout_ms=settings.risk_timeout_ms,
+        log_dir=settings.log_dir,
+        api_key=settings.risk_api_key,
+    )
     workflow = BookingWorkflow(
         settings.db_path, client, settings.log_dir, ai_enabled=settings.ai_enabled
     )
