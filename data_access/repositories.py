@@ -182,6 +182,17 @@ class ReviewLogRepository:
         )
         return int(cur.lastrowid)
 
+    def get(self, review_id: int) -> dict | None:
+        row = self.conn.execute("SELECT * FROM ai_review_log WHERE id = ?", (review_id,)).fetchone()
+        return dict(row) if row else None
+
+    def record_decision(self, review_id: int, reviewer_id: str, decision: str) -> None:
+        self.conn.execute(
+            "UPDATE ai_review_log SET decision = ?, reviewer_id = ?, reviewed_at = datetime('now') "
+            "WHERE id = ? AND decision IS NULL",
+            (decision, reviewer_id, review_id),
+        )
+
 
 class OverbookingRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
