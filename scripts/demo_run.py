@@ -71,7 +71,9 @@ def main() -> int:
         url = server.url
 
     client = HttpRiskClient(url, timeout_ms=settings.risk_timeout_ms, log_dir=settings.log_dir)
-    workflow = BookingWorkflow(settings.db_path, client, settings.log_dir)
+    workflow = BookingWorkflow(
+        settings.db_path, client, settings.log_dir, ai_enabled=settings.ai_enabled
+    )
     req = AppointmentRequest(
         pc_pid=PATIENT,
         pc_aid=PROVIDER,

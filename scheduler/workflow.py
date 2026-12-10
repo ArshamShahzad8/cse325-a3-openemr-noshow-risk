@@ -39,10 +39,17 @@ class AssessmentResult:
 
 
 class BookingWorkflow:
-    def __init__(self, db_path: str, risk_client: RiskClientInterface, log_dir: str) -> None:
+    def __init__(
+        self,
+        db_path: str,
+        risk_client: RiskClientInterface,
+        log_dir: str,
+        ai_enabled: bool = True,
+    ) -> None:
         self.db_path = db_path
         self.risk_client = risk_client
         self.log_dir = log_dir
+        self.ai_enabled = ai_enabled  # AI_ENABLED feature flag; False -> rule only
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="risk")
 
     def book(self, req: AppointmentRequest) -> tuple[int, Future[AssessmentResult | None]]:
@@ -72,7 +79,11 @@ class BookingWorkflow:
             # privacy filter strips everything except eid before anything is sent.
             context = AppointmentRepository(conn).get_event_row(eid) or {}
         start = time.perf_counter()
-        result = self.risk_client.score(eid, request_id=request_id, context=context)
+        result = (
+            self.risk_client.score(eid, request_id=request_id, context=context)
+            if self.ai_enabled
+            else None  # AI switched off: the AI is never called, the rule decides
+        )
         round_trip_ms = round((time.perf_counter() - start) * 1000.0, 3)
 
         with connect(self.db_path) as conn:

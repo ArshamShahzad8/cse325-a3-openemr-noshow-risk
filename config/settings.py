@@ -41,6 +41,11 @@ class Settings:
     mock_score: float
     mock_delay_ms: int
     mock_fail: bool
+    ai_enabled: bool = True  # feature flag: False -> never call the AI, rule decides
+
+
+def _flag(name: str, default: str) -> bool:
+    return _env(name, default).lower() in {"1", "true", "yes", "on"}
 
 
 def get_settings() -> Settings:
@@ -55,7 +60,8 @@ def get_settings() -> Settings:
         model_dir=_env("MODEL_DIR", str(REPO_ROOT / "data" / "models")),
         mock_score=float(_env("MOCK_SCORE", "0.30")),
         mock_delay_ms=int(_env("MOCK_DELAY_MS", "0")),
-        mock_fail=_env("MOCK_FAIL", "false").lower() in {"1", "true", "yes"},
+        mock_fail=_flag("MOCK_FAIL", "false"),
+        ai_enabled=_flag("AI_ENABLED", "true"),
     )
 
 
