@@ -1,0 +1,23 @@
+# Secrets
+.env
+
+# Data (Kaggle CSV must not be committed)
+data/*.csv
+data/*.db
+*.db
+*.sqlite3
+
+# Logs
+logs/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Trained model artifacts
+*.joblib
