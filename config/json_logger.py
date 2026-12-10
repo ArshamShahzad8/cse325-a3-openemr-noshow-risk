@@ -25,6 +25,8 @@ ALLOWED_FIELDS = frozenset(
         "fallback_used",
         "error_type",  # exception class name only, never the message
         "masked_fields",  # names of fields stripped by the privacy filter, never values
+        "cutoff",  # retention cut-off timestamp (RQ-10)
+        "deleted_count",  # number of rows removed by the retention job (RQ-10)
     }
 )
 
