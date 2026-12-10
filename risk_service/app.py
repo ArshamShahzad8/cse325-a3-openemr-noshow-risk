@@ -63,7 +63,11 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
         try:
             eid = validate_eid(body.eid)
             with connect(settings.db_path) as conn:
-                features = validate_features(FeatureBuilder(conn).build(eid))
+                try:
+                    raw_features = FeatureBuilder(conn).build(eid)
+                except ValueError as exc:  # stored row is malformed (bypassed booking checks)
+                    raise InputValidationError("stored appointment data is malformed") from exc
+                features = validate_features(raw_features)
                 thresholds = load_policy_thresholds(conn)
             value = validate_score(m.predict(features))
         except InputValidationError as exc:
