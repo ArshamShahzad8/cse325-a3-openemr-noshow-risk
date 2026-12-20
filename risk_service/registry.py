@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from config.settings import Settings
+from risk_service.activation_gate import GateDecision, evaluate_activation_gate
 from risk_service.models.base import RiskModel
 from risk_service.models.gbm import GBMModel
 from risk_service.models.logreg import LogRegModel
@@ -27,3 +28,16 @@ def load_model(settings: Settings) -> RiskModel:
         raise ValueError(f"Unknown ACTIVE_MODEL {settings.active_model!r}; use one of {AVAILABLE}")
     assert isinstance(model, RiskModel)
     return model
+
+
+def load_model_with_gate(settings: Settings) -> tuple[RiskModel, GateDecision]:
+    """Load the configured model and run the RQ-08 activation gate on it (A4 repair)."""
+    model = load_model(settings)
+    decision = evaluate_activation_gate(
+        model_type=settings.active_model,
+        model_version=model.version,
+        artifact_path=getattr(model, "artifact_path", None),
+        eval_dir=settings.eval_dir,
+        allow_mock=settings.allow_mock_model,
+    )
+    return model, decision

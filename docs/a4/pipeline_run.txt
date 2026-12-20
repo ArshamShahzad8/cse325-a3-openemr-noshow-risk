@@ -1,0 +1,43 @@
+# A4 pipeline run 2026-12-20T15:16:19Z, python 3.13.18, Linux 6.18.44-fc-v3140
+$ sha256sum data/KaggleV2-May-2016.csv
+9132d3e7d0246617df9041d3764f20ad6f08e7b0d9f0997fa254fc5e52eda27d  data/KaggleV2-May-2016.csv
+$ python -m training.prepare_data
+read 110527 rows, dropped 5 with appointment before booking date
+wrote 110522 rows to /tmp/repo/data/features.csv
+patients: 62299
+       count    sum      mean
+split                        
+test   22151   4419  0.199494
+train  66275  13499  0.203682
+val    22096   4396  0.198950
+$ python -m training.train
+saved /tmp/repo/data/models/gbm.joblib version=gbm-a4-f1763c3919
+{
+  "train_rows": 66275,
+  "train_noshow_rate": 0.20368162957374575,
+  "val_rows": 22096,
+  "val_noshow_rate": 0.19895003620564808,
+  "features_sha256": "8a797dc2e46ffeb6f677cb8a7fa75a892f8beb685a796a29e297a6dd963b1728",
+  "params": {
+    "random_state": 42,
+    "early_stopping": false,
+    "max_iter": 100
+  },
+  "calibration": "sigmoid on validation split (FrozenEstimator)",
+  "sklearn": "1.6.1",
+  "seed": 42
+}
+$ python -m eval.evaluate
+model gbm-a4-f1763c3919 on 22151 test rows
+ROC-AUC 0.7173  PR-AUC 0.3306  Brier 0.1443
+manifest -> /tmp/repo/eval/results/gbm-a4-f1763c3919.json
+$ python -m eval.select_a4_cases
+wrote 30 cases to /tmp/repo/eval/a4_test_cases.csv
+category   expected_label
+common     ATTENDED          8
+           NO_SHOW           7
+difficult  ATTENDED          2
+           NO_SHOW           3
+rare       ATTENDED          5
+           NO_SHOW           5
+631ca99cbce8c231294a2b9fd9e49b9cb6a12508059eefe6a907af972c4c96dc  eval/a4_test_cases.csv

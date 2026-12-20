@@ -1,0 +1,78 @@
+# Independent verification of eval/a4_results.csv against eval/results/a4_comparison_metrics.json
+# script: standard-library csv/json/statistics only (not the evaluation code), 2026-12-20T15:22:10Z
+OK   210 rows
+OK   header exactly the 12 required columns
+OK   V0 30 rows, V1 90, V2 90
+OK   unique (version, run, case)
+OK   every case appears 7 times
+OK   category/expected match the case file
+OK   no empty field except score for V0
+OK   predicted label follows band (HIGH<->NO_SHOW)
+OK   pass_fail = predicted == expected
+OK   V1/V2 band follows score and thresholds 0.20/0.45
+OK   V0 band follows the rule
+OK   response times finite and > 0
+OK   V0 run 1: pass 15/30 == json 15/30
+OK   V0 run 1 common: 7/15
+OK   V0 run 1 difficult: 3/5
+OK   V0 run 1 rare: 5/10
+OK   V0 run 1 NO_SHOW: precision 50.0 recall 53.33
+OK   V0 run 1 ATTENDED: precision 50.0 recall 46.67
+OK   V0 run 1: fallback 0
+OK   V0 latency median 0.0084 p95 0.0259 max 0.1159
+OK   V0 consistency 30/30 over 1 run(s)
+OK   V1 run 1: pass 15/30 == json 15/30
+OK   V1 run 1 common: 8/15
+OK   V1 run 1 difficult: 2/5
+OK   V1 run 1 rare: 5/10
+OK   V1 run 1 NO_SHOW: precision None recall 0.0
+OK   V1 run 1 ATTENDED: precision 50.0 recall 100.0
+OK   V1 run 1: fallback 0
+OK   V1 run 2: pass 15/30 == json 15/30
+OK   V1 run 2 common: 8/15
+OK   V1 run 2 difficult: 2/5
+OK   V1 run 2 rare: 5/10
+OK   V1 run 2 NO_SHOW: precision None recall 0.0
+OK   V1 run 2 ATTENDED: precision 50.0 recall 100.0
+OK   V1 run 2: fallback 0
+OK   V1 run 3: pass 15/30 == json 15/30
+OK   V1 run 3 common: 8/15
+OK   V1 run 3 difficult: 2/5
+OK   V1 run 3 rare: 5/10
+OK   V1 run 3 NO_SHOW: precision None recall 0.0
+OK   V1 run 3 ATTENDED: precision 50.0 recall 100.0
+OK   V1 run 3: fallback 0
+OK   V1 latency median 0.0092 p95 0.0175 max 0.0329
+OK   V1 consistency 30/30 over 3 run(s)
+OK   V2 run 1: pass 15/30 == json 15/30
+OK   V2 run 1 common: 8/15
+OK   V2 run 1 difficult: 2/5
+OK   V2 run 1 rare: 5/10
+OK   V2 run 1 NO_SHOW: precision None recall 0.0
+OK   V2 run 1 ATTENDED: precision 50.0 recall 100.0
+OK   V2 run 1: fallback 0
+OK   V2 run 2: pass 15/30 == json 15/30
+OK   V2 run 2 common: 8/15
+OK   V2 run 2 difficult: 2/5
+OK   V2 run 2 rare: 5/10
+OK   V2 run 2 NO_SHOW: precision None recall 0.0
+OK   V2 run 2 ATTENDED: precision 50.0 recall 100.0
+OK   V2 run 2: fallback 0
+OK   V2 run 3: pass 15/30 == json 15/30
+OK   V2 run 3 common: 8/15
+OK   V2 run 3 difficult: 2/5
+OK   V2 run 3 rare: 5/10
+OK   V2 run 3 NO_SHOW: precision None recall 0.0
+OK   V2 run 3 ATTENDED: precision 50.0 recall 100.0
+OK   V2 run 3: fallback 0
+OK   V2 latency median 1.3209 p95 1.7661 max 2.4652
+OK   V2 consistency 30/30 over 3 run(s)
+OK   V2 PASS / V0 PASS: 7
+OK   V2 PASS / V0 FAIL: 8
+OK   V2 FAIL / V0 PASS: 8
+OK   V2 FAIL / V0 FAIL: 7
+OK   V2 PASS / V1 PASS: 15
+OK   V2 PASS / V1 FAIL: 0
+OK   V2 FAIL / V1 PASS: 0
+OK   V2 FAIL / V1 FAIL: 15
+ALL CHECKS PASSED

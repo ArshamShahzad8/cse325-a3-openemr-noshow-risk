@@ -1,0 +1,2121 @@
+# Code changes for Assignment 4: git diff a3-final (755483f) -> a4-final, code, tests and config only
+# (docs/, README, PROJECT_STATUS and generated CSV/JSON results are excluded; see the commit for those)
+diff --git a/.env.example b/.env.example
+index d5490cb..612191e 100644
+--- a/.env.example
++++ b/.env.example
+@@ -8,3 +8,5 @@ RISK_API_KEY=
+ LOG_DIR=
+ LOG_LEVEL=
+ MODEL_DIR=
++EVAL_DIR=
++ALLOW_MOCK_MODEL=
+diff --git a/config/settings.py b/config/settings.py
+index 35add19..51aa3c0 100644
+--- a/config/settings.py
++++ b/config/settings.py
+@@ -43,6 +43,8 @@ class Settings:
+     mock_fail: bool
+     ai_enabled: bool = True  # feature flag: False -> never call the AI, rule decides
+     risk_api_key: str = ""  # shared secret for /score; empty = auth OFF (local dev only)
++    eval_dir: str = str(REPO_ROOT / "eval" / "results")  # RQ-08 evaluation manifests (A4)
++    allow_mock_model: bool = True  # RQ-08: mock exempt from the gate (set false in production)
+ 
+ 
+ def _flag(name: str, default: str) -> bool:
+@@ -64,6 +66,8 @@ def get_settings() -> Settings:
+         mock_fail=_flag("MOCK_FAIL", "false"),
+         ai_enabled=_flag("AI_ENABLED", "true"),
+         risk_api_key=_env("RISK_API_KEY", ""),
++        eval_dir=_env("EVAL_DIR", str(REPO_ROOT / "eval" / "results")),
++        allow_mock_model=_flag("ALLOW_MOCK_MODEL", "true"),
+     )
+ 
+ 
+diff --git a/data_access/repositories.py b/data_access/repositories.py
+index e56d19b..ee618e3 100644
+--- a/data_access/repositories.py
++++ b/data_access/repositories.py
+@@ -241,6 +241,21 @@ class ModelVersionRepository:
+             (version, model_type, artifact_path),
+         )
+ 
++    def record_rejected(
++        self,
++        version: str,
++        model_type: str,
++        artifact_path: str | None = None,
++        metrics_path: str | None = None,
++    ) -> None:
++        """RQ-08: register a model the gate refused, without touching the active model."""
++        self.conn.execute(
++            "INSERT INTO ai_model_version (version, model_type, artifact_path, metrics_path, "
++            "is_active) VALUES (?, ?, ?, ?, 0) ON CONFLICT(version) DO UPDATE SET "
++            "is_active = 0, metrics_path = excluded.metrics_path",
++            (version, model_type, artifact_path, metrics_path),
++        )
++
+ 
+ class AdminIncidentRepository:
+     def __init__(self, conn: sqlite3.Connection) -> None:
+diff --git a/eval/a4_compare.py b/eval/a4_compare.py
+new file mode 100644
+index 0000000..06080cf
+--- /dev/null
++++ b/eval/a4_compare.py
+@@ -0,0 +1,316 @@
++"""Assignment 4 Q3: run V0, V1 and V2 on the same 30 cases and compute every measure.
++
++    python -m eval.a4_compare            # writes eval/a4_results.csv (210 rows) + metrics
++    python -m eval.a4_compare --summary  # recompute metrics from an existing results CSV
++
++Versions (identical fixtures, settings, features and timer boundary; only the version step
++differs):
++  V0  scheduler.fallback_rule.fallback_band            1 run
++  V1  MockModel() with its A3 defaults (0.30, mock-0.1) 3 runs
++  V2  GBMModel(MODEL_DIR) loaded through the registry   3 runs
++      and the RQ-08 activation gate (load_model_with_gate)
++
++Measured code path for every row (inside one perf_counter_ns() timer):
++  FeatureVector(case row) -> validate_features -> version step -> validate_score
++  -> policy_engine.band_for(PolicyThresholds()) ; on any model exception, invalid output or
++  a model call slower than the client budget (RISK_TIMEOUT_MS, 300 ms) the fallback rule
++  answers and fallback_used=True, as the scheduler would do.
++HTTP, SQLite and the feature builder are outside the timer (the Kaggle rows have no
++OpenEMR database behind them); they are identical for all versions and were measured in A3.
++
++Pass rule (docs/a4/evaluation_plan.md): predicted NO_SHOW <=> band HIGH; LOW/MEDIUM =>
++ATTENDED. A row passes when the predicted label equals the real Kaggle outcome.
++"""
++
++from __future__ import annotations
++
++import argparse
++import csv
++import json
++import math
++import platform
++import statistics
++import sys
++import time
++from dataclasses import dataclass
++from pathlib import Path
++
++import pandas as pd
++
++from config.settings import REPO_ROOT, PolicyThresholds, get_settings
++from risk_service.features import FeatureVector
++from risk_service.models.mock import MockModel
++from risk_service.validator import validate_features, validate_score
++from scheduler.fallback_rule import fallback_band
++from scheduler.policy_engine import band_for
++
++CASES_CSV = REPO_ROOT / "eval" / "a4_test_cases.csv"
++RESULTS_CSV = REPO_ROOT / "eval" / "a4_results.csv"
++METRICS_JSON = REPO_ROOT / "eval" / "results" / "a4_comparison_metrics.json"
++RUNS = {"V0": 1, "V1": 3, "V2": 3}
++COLUMNS = [
++    "case_id",
++    "category",
++    "expected_label",
++    "version",
++    "run_number",
++    "predicted_label",
++    "score",
++    "risk_band",
++    "pass_fail",
++    "response_time_ms",
++    "fallback_used",
++    "model_version",
++]
++RULE_VERSION = "rule-v0 (prior_noshows>=1 or lead_days>14)"
++
++
++class ModelTimeoutError(TimeoutError):
++    pass
++
++
++@dataclass
++class Scorer:
++    version: str
++    model: object | None  # None = V0 rule
++    model_version: str
++    budget_ms: float
++    gate_note: str = ""
++
++
++def label_for(band: str) -> str:
++    return "NO_SHOW" if band == "HIGH" else "ATTENDED"
++
++
++def case_features(row: pd.Series) -> FeatureVector:
++    return FeatureVector(**{n: float(row[n]) for n in FeatureVector.names()})
++
++
++def score_once(scorer: Scorer, fv: FeatureVector, t: PolicyThresholds) -> dict:
++    """One timed call through the shared scoring path."""
++    start = time.perf_counter_ns()
++    score: float | None = None
++    fallback = False
++    validate_features(fv)
++    if scorer.model is None:
++        band = fallback_band(int(fv.prior_noshows), int(fv.lead_days))
++    else:
++        try:
++            raw = scorer.model.predict(fv)
++            if (time.perf_counter_ns() - start) / 1e6 > scorer.budget_ms:
++                raise ModelTimeoutError("model slower than client budget")
++            score = validate_score(raw)
++            band = band_for(score, t)
++        except Exception:  # noqa: BLE001 - any AI failure -> deterministic fallback
++            score = None
++            fallback = True
++            band = fallback_band(int(fv.prior_noshows), int(fv.lead_days))
++    elapsed_ms = (time.perf_counter_ns() - start) / 1e6
++    return {"score": score, "band": band, "fallback": fallback, "ms": elapsed_ms}
++
++
++def build_scorers(settings) -> dict[str, Scorer]:
++    budget = float(settings.risk_timeout_ms)
++    v1 = MockModel()  # A3 default configuration: score 0.30, delay 0, version mock-0.1
++    scorers = {
++        "V0": Scorer("V0", None, RULE_VERSION, budget),
++        "V1": Scorer("V1", v1, v1.version, budget),
++    }
++    scorers["V2"] = build_v2(settings, budget)
++    return scorers
++
++
++def build_v2(settings, budget: float) -> Scorer:
++    """Load V2 exactly as the service does (registry + RQ-08 gate)."""
++    from dataclasses import replace
++
++    from risk_service.registry import load_model
++
++    gbm_settings = replace(settings, active_model="gbm")
++    try:
++        from risk_service.registry import load_model_with_gate
++    except ImportError:  # pre-gate tree: cannot happen on a3-final or later
++        model = load_model(gbm_settings)
++        return Scorer("V2", model, model.version, budget, "no gate in this tree")
++    model, gate = load_model_with_gate(gbm_settings)
++    note = f"gate_status={gate.gate_status}; allowed={gate.allowed}; reason={gate.reason}"
++    if not gate.allowed:
++        # production behaviour when the gate rejects: /score answers 503 -> rule fallback
++        return Scorer("V2", _Rejected(model.version), model.version, budget, note)
++    return Scorer("V2", model, model.version, budget, note)
++
++
++class _Rejected:
++    def __init__(self, version: str) -> None:
++        self.version = version
++
++    def predict(self, features: FeatureVector) -> float:
++        raise RuntimeError("model rejected by RQ-08 activation gate (503)")
++
++
++def run(cases: pd.DataFrame, scorers: dict[str, Scorer]) -> list[dict]:
++    t = PolicyThresholds()
++    rows: list[dict] = []
++    for version, n_runs in RUNS.items():
++        scorer = scorers[version]
++        score_once(scorer, case_features(cases.iloc[0]), t)  # untimed warm-up
++        for run_number in range(1, n_runs + 1):
++            for _, case in cases.iterrows():
++                r = score_once(scorer, case_features(case), t)
++                predicted = label_for(r["band"])
++                rows.append(
++                    {
++                        "case_id": case["case_id"],
++                        "category": case["category"],
++                        "expected_label": case["expected_label"],
++                        "version": version,
++                        "run_number": run_number,
++                        "predicted_label": predicted,
++                        "score": "" if r["score"] is None else f"{r['score']:.6f}",
++                        "risk_band": r["band"],
++                        "pass_fail": "PASS" if predicted == case["expected_label"] else "FAIL",
++                        "response_time_ms": f"{r['ms']:.4f}",
++                        "fallback_used": str(r["fallback"]),
++                        "model_version": scorer.model_version,
++                    }
++                )
++    return rows
++
++
++# ---------------------------------------------------------------- metrics from the CSV
++
++
++def _pct(n: int, d: int) -> float | None:
++    return round(100.0 * n / d, 2) if d else None
++
++
++def _p95(values: list[float]) -> float:
++    """Nearest-rank p95 (no interpolation), so the value is an actual measured time."""
++    ordered = sorted(values)
++    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
++
++
++def class_metrics(df: pd.DataFrame) -> dict:
++    out = {}
++    for cls in ("NO_SHOW", "ATTENDED"):
++        tp = int(((df.predicted_label == cls) & (df.expected_label == cls)).sum())
++        pred = int((df.predicted_label == cls).sum())
++        actual = int((df.expected_label == cls).sum())
++        out[cls] = {
++            "tp": tp,
++            "predicted": pred,
++            "actual": actual,
++            "precision_pct": _pct(tp, pred),
++            "recall_pct": _pct(tp, actual),
++        }
++    return out
++
++
++def summarize(results: pd.DataFrame) -> dict:
++    summary: dict = {"rows": int(len(results)), "versions": {}}
++    for version, vdf in results.groupby("version", sort=True):
++        v: dict = {"model_version": sorted(vdf.model_version.unique().tolist()), "runs": {}}
++        for run_number, rdf in vdf.groupby("run_number"):
++            passes = int((rdf.pass_fail == "PASS").sum())
++            per_cat = {}
++            for cat, cdf in rdf.groupby("category"):
++                cp = int((cdf.pass_fail == "PASS").sum())
++                per_cat[cat] = {"pass": cp, "n": int(len(cdf)), "pct": _pct(cp, len(cdf))}
++            cm = rdf.assign(predicted_label=rdf.predicted_label)
++            v["runs"][int(run_number)] = {
++                "pass": passes,
++                "n": int(len(rdf)),
++                "pct": _pct(passes, len(rdf)),
++                "by_category": per_cat,
++                "classes": class_metrics(cm),
++                "fallback_used": int((rdf.fallback_used.astype(str) == "True").sum()),
++                "bands": {b: int((rdf.risk_band == b).sum()) for b in ("LOW", "MEDIUM", "HIGH")},
++            }
++        times = vdf.response_time_ms.astype(float).tolist()
++        v["latency_ms"] = {
++            "n_calls": len(times),
++            "median": round(statistics.median(times), 4),
++            "p95_nearest_rank": round(_p95(times), 4),
++            "max": round(max(times), 4),
++        }
++        pivot = vdf.pivot(index="case_id", columns="run_number", values="pass_fail")
++        same = int((pivot.nunique(axis=1) == 1).sum())
++        v["consistency"] = {
++            "runs": int(pivot.shape[1]),
++            "cases_same_pass_fail_all_runs": same,
++            "n_cases": int(pivot.shape[0]),
++            "pct": _pct(same, pivot.shape[0]),
++        }
++        spivot = vdf.pivot(index="case_id", columns="run_number", values="score")
++        v["consistency"]["cases_identical_score_all_runs"] = int(
++            (spivot.astype(str).nunique(axis=1) == 1).sum()
++        )
++        v["fallback_used_total"] = int((vdf.fallback_used.astype(str) == "True").sum())
++        summary["versions"][version] = v
++    summary["case_by_case_run1"] = {
++        "V2_vs_V0": two_by_two(results, "V2", "V0"),
++        "V2_vs_V1": two_by_two(results, "V2", "V1"),
++    }
++    return summary
++
++
++def two_by_two(results: pd.DataFrame, a: str, b: str) -> dict:
++    r1 = results[results.run_number == 1]
++    pa = r1[r1.version == a].set_index("case_id").pass_fail
++    pb = r1[r1.version == b].set_index("case_id").pass_fail
++    pb = pb.reindex(pa.index)
++    cells = {}
++    for sa in ("PASS", "FAIL"):
++        for sb in ("PASS", "FAIL"):
++            ids = sorted(pa[(pa == sa) & (pb == sb)].index.tolist())
++            cells[f"{a}_{sa}__{b}_{sb}"] = {"count": len(ids), "case_ids": ids}
++    return cells
++
++
++def write_rows(rows: list[dict], path: Path) -> None:
++    with path.open("w", newline="", encoding="utf-8") as fh:
++        writer = csv.DictWriter(fh, fieldnames=COLUMNS)
++        writer.writeheader()
++        writer.writerows(rows)
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("--summary", action="store_true", help="only recompute metrics")
++    args = parser.parse_args(argv)
++    if not args.summary:
++        if not CASES_CSV.exists():
++            print(f"missing {CASES_CSV}; run python -m eval.select_a4_cases", file=sys.stderr)
++            return 1
++        cases = pd.read_csv(CASES_CSV)
++        settings = get_settings()
++        scorers = build_scorers(settings)
++        rows = run(cases, scorers)
++        write_rows(rows, RESULTS_CSV)
++        meta = {
++            "python": platform.python_version(),
++            "platform": platform.platform(),
++            "timer": "time.perf_counter_ns",
++            "client_budget_ms": settings.risk_timeout_ms,
++            "v2_gate": scorers["V2"].gate_note,
++        }
++    else:
++        meta = {}
++    results = pd.read_csv(RESULTS_CSV, dtype={"score": str})
++    summary = summarize(results)
++    if meta:
++        summary["environment"] = meta
++    elif METRICS_JSON.exists():
++        summary["environment"] = json.loads(METRICS_JSON.read_text()).get("environment", {})
++    METRICS_JSON.parent.mkdir(parents=True, exist_ok=True)
++    METRICS_JSON.write_text(json.dumps(summary, indent=2), encoding="utf-8")
++    print(f"{summary['rows']} rows -> {RESULTS_CSV}")
++    for version, v in summary["versions"].items():
++        runs = ", ".join(f"run {k}: {r['pass']}/{r['n']}" for k, r in v["runs"].items())
++        print(f"{version}: {runs}; latency {v['latency_ms']}")
++    print(f"metrics -> {METRICS_JSON}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/eval/a4_verify_results.py b/eval/a4_verify_results.py
+new file mode 100644
+index 0000000..7d2fed6
+--- /dev/null
++++ b/eval/a4_verify_results.py
+@@ -0,0 +1,156 @@
++"""Independent re-check of eval/a4_results.csv against the metrics JSON (stdlib only).
++
++Run: python eval/a4_verify_results.py   (exit 0 = every recomputed value matches)
++"""
++
++import csv
++import json
++import math
++import statistics
++import sys
++
++rows = list(csv.DictReader(open("eval/a4_results.csv", newline="")))
++m = json.load(open("eval/results/a4_comparison_metrics.json"))
++cases = {r["case_id"]: r for r in csv.DictReader(open("eval/a4_test_cases.csv", newline=""))}
++ok = True
++
++
++def check(name, cond):
++    global ok
++    ok &= bool(cond)
++    print(("OK   " if cond else "FAIL ") + name)
++
++
++cols = [
++    "case_id",
++    "category",
++    "expected_label",
++    "version",
++    "run_number",
++    "predicted_label",
++    "score",
++    "risk_band",
++    "pass_fail",
++    "response_time_ms",
++    "fallback_used",
++    "model_version",
++]
++check("210 rows", len(rows) == 210)
++check("header exactly the 12 required columns", list(rows[0].keys()) == cols)
++check(
++    "V0 30 rows, V1 90, V2 90",
++    [sum(r["version"] == v for r in rows) for v in ("V0", "V1", "V2")] == [30, 90, 90],
++)
++check(
++    "unique (version, run, case)",
++    len({(r["version"], r["run_number"], r["case_id"]) for r in rows}) == 210,
++)
++check("every case appears 7 times", all(sum(r["case_id"] == c for r in rows) == 7 for c in cases))
++check(
++    "category/expected match the case file",
++    all(
++        cases[r["case_id"]]["category"] == r["category"]
++        and cases[r["case_id"]]["expected_label"] == r["expected_label"]
++        for r in rows
++    ),
++)
++check(
++    "no empty field except score for V0",
++    all(all(r[c] != "" for c in cols if c != "score") for r in rows)
++    and all((r["score"] == "") == (r["version"] == "V0") for r in rows),
++)
++check(
++    "predicted label follows band (HIGH<->NO_SHOW)",
++    all((r["risk_band"] == "HIGH") == (r["predicted_label"] == "NO_SHOW") for r in rows),
++)
++check(
++    "pass_fail = predicted == expected",
++    all((r["pass_fail"] == "PASS") == (r["predicted_label"] == r["expected_label"]) for r in rows),
++)
++check(
++    "V1/V2 band follows score and thresholds 0.20/0.45",
++    all(
++        r["risk_band"]
++        == (
++            "HIGH"
++            if float(r["score"]) >= 0.45
++            else "MEDIUM"
++            if float(r["score"]) >= 0.20
++            else "LOW"
++        )
++        for r in rows
++        if r["version"] != "V0"
++    ),
++)
++check(
++    "V0 band follows the rule",
++    all(
++        r["risk_band"]
++        == (
++            "HIGH"
++            if float(cases[r["case_id"]]["prior_noshows"]) >= 1
++            or float(cases[r["case_id"]]["lead_days"]) > 14
++            else "LOW"
++        )
++        for r in rows
++        if r["version"] == "V0"
++    ),
++)
++check(
++    "response times finite and > 0",
++    all(
++        math.isfinite(float(r["response_time_ms"])) and float(r["response_time_ms"]) > 0
++        for r in rows
++    ),
++)
++for v, d in m["versions"].items():
++    vr = [r for r in rows if r["version"] == v]
++    for run, s in d["runs"].items():
++        rr = [r for r in vr if r["run_number"] == run]
++        p = sum(r["pass_fail"] == "PASS" for r in rr)
++        check(
++            f"{v} run {run}: pass {p}/{len(rr)} == json {s['pass']}/{s['n']}",
++            (p, len(rr)) == (s["pass"], s["n"]),
++        )
++        for cat, cs in s["by_category"].items():
++            cp = sum(r["pass_fail"] == "PASS" for r in rr if r["category"] == cat)
++            cn = sum(r["category"] == cat for r in rr)
++            check(f"{v} run {run} {cat}: {cp}/{cn}", (cp, cn) == (cs["pass"], cs["n"]))
++        for cls, cm in s["classes"].items():
++            tp = sum(r["predicted_label"] == cls and r["expected_label"] == cls for r in rr)
++            pr = sum(r["predicted_label"] == cls for r in rr)
++            ac = sum(r["expected_label"] == cls for r in rr)
++            prec = round(100 * tp / pr, 2) if pr else None
++            rec = round(100 * tp / ac, 2) if ac else None
++            check(
++                f"{v} run {run} {cls}: precision {prec} recall {rec}",
++                (tp, pr, ac, prec, rec)
++                == (cm["tp"], cm["predicted"], cm["actual"], cm["precision_pct"], cm["recall_pct"]),
++            )
++        fb = sum(r["fallback_used"] == "True" for r in rr)
++        check(f"{v} run {run}: fallback {fb}", fb == s["fallback_used"])
++    t = sorted(float(r["response_time_ms"]) for r in vr)
++    med = statistics.median(t)
++    p95 = t[math.ceil(0.95 * len(t)) - 1]
++    check(
++        f"{v} latency median {med:.4f} p95 {p95:.4f} max {t[-1]:.4f}",
++        (round(med, 4), round(p95, 4), round(t[-1], 4))
++        == (d["latency_ms"]["median"], d["latency_ms"]["p95_nearest_rank"], d["latency_ms"]["max"]),
++    )
++    runs = sorted({r["run_number"] for r in vr})
++    same = sum(len({r["pass_fail"] for r in vr if r["case_id"] == c}) == 1 for c in cases)
++    check(
++        f"{v} consistency {same}/30 over {len(runs)} run(s)",
++        same == d["consistency"]["cases_same_pass_fail_all_runs"],
++    )
++r1 = {(r["version"], r["case_id"]): r["pass_fail"] for r in rows if r["run_number"] == "1"}
++for a, b in (("V2", "V0"), ("V2", "V1")):
++    for sa in ("PASS", "FAIL"):
++        for sb in ("PASS", "FAIL"):
++            ids = sorted(c for c in cases if r1[(a, c)] == sa and r1[(b, c)] == sb)
++            check(
++                f"{a} {sa} / {b} {sb}: {len(ids)}",
++                ids == m["case_by_case_run1"][f"{a}_vs_{b}"][f"{a}_{sa}__{b}_{sb}"]["case_ids"],
++            )
++print("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED")
++sys.exit(0 if ok else 1)
+diff --git a/eval/evaluate.py b/eval/evaluate.py
+index 7de93cc..de43f9c 100644
+--- a/eval/evaluate.py
++++ b/eval/evaluate.py
+@@ -1,19 +1,46 @@
+-"""PLACEHOLDER (Member 1 - Raheel): evaluate trained models on the held-out split.
++"""Evaluate the trained V2 model on the held-out TEST split and write its manifest.
+ 
+-Fixed seed 42 for every random step. Planned metrics: ROC-AUC, PR-AUC, Brier score,
+-calibration curve, and band distribution / recall per band at the policy thresholds
+-(0.20 / 0.45). Results go to eval/results/*.json; only numbers written there may be
+-quoted in PROJECT_STATUS.md or the report.
++    python -m eval.evaluate
++
++Fixed seed 42 for every random step. Reads data/features.csv (from
++training/prepare_data.py) and MODEL_DIR/gbm.joblib (from training/train.py). Only the
++test-split patients are scored here; they were not used for training or calibration.
++
++Writes:
++  EVAL_DIR/<model_version>.json  the evaluation manifest read by the RQ-08 activation gate
++  eval/results/a4_test_split_metrics.json  the same numbers plus the V0 rule and V1 mock
++                                           on the same rows, for the report
++
++Metrics (A1 Q4(a)): ROC-AUC, PR-AUC (average precision), Brier score, a 5-bin
++calibration table, recall and precision when the top 20% riskiest appointments are
++contacted (A1 "outreach budget"), and band distribution / no-show recall per band at the
++policy thresholds 0.20 / 0.45. The V0 rule is a hard HIGH/LOW flag, not a probability, so it is
++reported only as sensitivity, specificity, PPV, NPV and a single-operating-point AUC
++((sensitivity + specificity) / 2); no Brier score or calibration is computed for it.
+ """
+ 
+ from __future__ import annotations
+ 
++import json
+ import random
+ import sys
++from datetime import UTC, datetime
++from pathlib import Path
+ 
++import joblib
+ import numpy as np
++import pandas as pd
++from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
++
++from config.settings import REPO_ROOT, PolicyThresholds, get_settings
++from risk_service.features import FeatureVector
++from risk_service.models.gbm import ARTIFACT_NAME
++from scheduler.fallback_rule import fallback_band
+ 
+ SEED = 42
++FEATURES_CSV = REPO_ROOT / "data" / "features.csv"
++RESULTS_DIR = REPO_ROOT / "eval" / "results"
++SPLIT = "test"
+ 
+ 
+ def set_seeds(seed: int = SEED) -> None:
+@@ -21,10 +48,172 @@ def set_seeds(seed: int = SEED) -> None:
+     np.random.seed(seed)
+ 
+ 
++def calibration_table(y: np.ndarray, p: np.ndarray, bins: int = 5) -> list[dict]:
++    order = np.argsort(p, kind="stable")
++    rows = []
++    for chunk in np.array_split(order, bins):
++        rows.append(
++            {
++                "n": int(len(chunk)),
++                "mean_predicted": float(p[chunk].mean()),
++                "observed_noshow_rate": float(y[chunk].mean()),
++            }
++        )
++    return rows
++
++
++def band_table(y: np.ndarray, p: np.ndarray, t: PolicyThresholds) -> dict:
++    bands = np.where(p >= t.high, "HIGH", np.where(p >= t.medium, "MEDIUM", "LOW"))
++    total_pos = int(y.sum())
++    out: dict = {}
++    for b in ("LOW", "MEDIUM", "HIGH"):
++        m = bands == b
++        out[b] = {
++            "n": int(m.sum()),
++            "share": float(m.mean()),
++            "observed_noshow_rate": float(y[m].mean()) if m.any() else None,
++            "noshows_captured": int(y[m].sum()),
++        }
++    high = bands == "HIGH"
++    medium_or_high = bands != "LOW"
++    out["recall_noshow_at_high"] = float(y[high].sum() / total_pos)
++    out["recall_noshow_at_medium_or_high"] = float(y[medium_or_high].sum() / total_pos)
++    out["precision_noshow_at_high"] = float(y[high].mean()) if high.any() else None
++    return out
++
++
++def binary_flag_metrics(y: np.ndarray, flag: np.ndarray) -> dict:
++    tp = int(((flag == 1) & (y == 1)).sum())
++    fp = int(((flag == 1) & (y == 0)).sum())
++    tn = int(((flag == 0) & (y == 0)).sum())
++    fn = int(((flag == 0) & (y == 1)).sum())
++    sens = tp / (tp + fn) if tp + fn else None
++    spec = tn / (tn + fp) if tn + fp else None
++    return {
++        "tp": tp,
++        "fp": fp,
++        "tn": tn,
++        "fn": fn,
++        "flag_rate": float(flag.mean()),
++        "sensitivity": sens,
++        "specificity": spec,
++        "ppv": tp / (tp + fp) if tp + fp else None,
++        "npv": tn / (tn + fn) if tn + fn else None,
++        "accuracy": (tp + tn) / len(y),
++        "single_point_auc": (sens + spec) / 2 if sens is not None and spec is not None else None,
++    }
++
++
++def top_budget(y: np.ndarray, s: np.ndarray, share: float = 0.20) -> dict:
++    """A1 metric: contact the top 20% by score (ties broken by row order, as in A1)."""
++    budget = int(share * len(y))
++    order = np.argsort(-s, kind="stable")[:budget]
++    caught = int(y[order].sum())
++    return {
++        "budget": budget,
++        "recall": caught / int(y.sum()),
++        "precision": caught / budget,
++    }
++
++
++def probability_metrics(y: np.ndarray, p: np.ndarray, t: PolicyThresholds) -> dict:
++    constant = bool(np.all(p == p[0]))
++    return {
++        "roc_auc": float(roc_auc_score(y, p)),
++        "pr_auc": float(average_precision_score(y, p)),
++        "brier_score": float(brier_score_loss(y, p)),
++        "top20": top_budget(y, p),
++        "constant_score": constant,
++        "bands": band_table(y, p, t),
++        "high_as_noshow": binary_flag_metrics(y, (p >= t.high).astype(int)),
++        "calibration": [] if constant else calibration_table(y, p),
++    }
++
++
++def load_bundle(model_dir: Path) -> dict:
++    path = model_dir / ARTIFACT_NAME
++    if not path.exists():
++        raise FileNotFoundError(f"{path} missing; run python -m training.train first")
++    return joblib.load(path)
++
++
++def evaluate(features_csv: Path, model_dir: Path) -> dict:
++    df = pd.read_csv(features_csv)
++    test = df[df["split"] == SPLIT]
++    x = test[FeatureVector.names()].to_numpy(dtype=float)
++    y = test["no_show"].to_numpy(dtype=int)
++    bundle = load_bundle(model_dir)
++    p = bundle["model"].predict_proba(x)[:, 1]
++    t = PolicyThresholds()
++    rule = np.array(
++        [
++            fallback_band(int(a), int(b)) == "HIGH"
++            for a, b in zip(test["prior_noshows"], test["lead_days"], strict=True)
++        ],
++        dtype=int,
++    )
++    mock = np.full(len(y), 0.30)
++    return {
++        "model_version": bundle["version"],
++        "model_type": "gbm",
++        "split": SPLIT,
++        "n_samples": int(len(y)),
++        "n_patients": int(test["patient_key"].nunique()),
++        "prevalence": float(y.mean()),
++        "evaluated_at": datetime.now(UTC).isoformat(timespec="seconds"),
++        "seed": SEED,
++        "thresholds": {"medium": t.medium, "high": t.high},
++        "trained_on": bundle.get("trained_on", {}),
++        "v2_gbm": probability_metrics(y, p, t),
++        "v0_rule": {
++            "note": "hard HIGH/LOW flag, not a probability: no Brier or calibration. "
++            "single_point_auc equals ROC-AUC computed on the 0/1 flag (as A1 did).",
++            **binary_flag_metrics(y, rule),
++            "top20_row_order_ties": top_budget(y, rule.astype(float)),
++        },
++        "v1_mock": {
++            "note": "MockModel default constant 0.30 for every row (A3 V1)",
++            **probability_metrics(y, mock, t),
++        },
++    }
++
++
++def manifest_from(report: dict) -> dict:
++    """The fields the RQ-08 activation gate reads (see risk_service/activation_gate.py)."""
++    g = report["v2_gbm"]
++    return {
++        "model_version": report["model_version"],
++        "model_type": report["model_type"],
++        "roc_auc": g["roc_auc"],
++        "pr_auc": g["pr_auc"],
++        "brier_score": g["brier_score"],
++        "n_samples": report["n_samples"],
++        "split": report["split"],
++        "evaluated_at": report["evaluated_at"],
++        "source": "eval/evaluate.py on the PatientId-grouped held-out test split (seed 42)",
++    }
++
++
+ def main() -> int:
+     set_seeds()
+-    print("evaluate.py is a placeholder - not implemented yet", file=sys.stderr)
+-    return 2
++    if not FEATURES_CSV.exists():
++        print(f"missing {FEATURES_CSV}; run python -m training.prepare_data", file=sys.stderr)
++        return 1
++    settings = get_settings()
++    report = evaluate(FEATURES_CSV, Path(settings.model_dir))
++    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
++    (RESULTS_DIR / "a4_test_split_metrics.json").write_text(
++        json.dumps(report, indent=2), encoding="utf-8"
++    )
++    eval_dir = Path(settings.eval_dir)
++    eval_dir.mkdir(parents=True, exist_ok=True)
++    manifest_path = eval_dir / f"{report['model_version']}.json"
++    manifest_path.write_text(json.dumps(manifest_from(report), indent=2), encoding="utf-8")
++    g = report["v2_gbm"]
++    print(f"model {report['model_version']} on {report['n_samples']} test rows")
++    print(f"ROC-AUC {g['roc_auc']:.4f}  PR-AUC {g['pr_auc']:.4f}  Brier {g['brier_score']:.4f}")
++    print(f"manifest -> {manifest_path}")
++    return 0
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/eval/select_a4_cases.py b/eval/select_a4_cases.py
+new file mode 100644
+index 0000000..47b554f
+--- /dev/null
++++ b/eval/select_a4_cases.py
+@@ -0,0 +1,132 @@
++"""Select the 30 Assignment 4 evaluation cases (Q1(b)) reproducibly.
++
++Run BEFORE any model prediction is looked at:  python -m eval.select_a4_cases
++
++Source pool: held-out TEST-split patients of data/features.csv (PatientId-grouped split,
++seed 42, built by training/prepare_data.py). The model never sees these patients during
++training or calibration. Assignment 3 used no Kaggle rows at all (its TC-01..39 used
++hand-made fixtures), so none of these cases were used in Assignment 3.
++
++Categories are defined from prediction-time features only (never from a model output),
++checked in this order so every row has exactly one category:
++
++  difficult  D-threshold: lead_days 13..16, i.e. within 2 days of the V0 rule's
++                          "lead_days > 14" boundary
++             D-conflict:  prior_noshows >= 1 but the most recent past appointment was
++                          attended (history and latest behaviour disagree)
++  rare       R-long-lead:  lead_days >= 60            (about 2% of test rows)
++             R-multi-noshow: prior_noshows >= 2       (about 2%)
++             R-dense-history: prior_appointments >= 5 (about 4%)
++  common     everything else (including cold-start patients, who are 72% of this
++             dataset and therefore common, not rare, here)
++
++Fixed stratified quotas (attended, no-show) per sub-category give 15 / 10 / 5 cases and
++15 attended + 15 no-show overall. The sample is deliberately enriched to 50% no-show for
++testing; the real no-show prevalence in the dataset is about 20%, so pass rates on this
++set are not clinic-level accuracy. One case per patient at most.
++"""
++
++from __future__ import annotations
++
++import sys
++
++import pandas as pd
++
++from config.settings import REPO_ROOT
++from risk_service.features import FeatureVector
++
++SEED = 42
++FEATURES_CSV = REPO_ROOT / "data" / "features.csv"
++OUT_CSV = REPO_ROOT / "eval" / "a4_test_cases.csv"
++SOURCE = "Kaggle KaggleV2-May-2016.csv (Hoppen 2016), held-out test-split patient"
++
++# (category, sub-category, attended quota, no-show quota) in sampling order
++QUOTAS = [
++    ("difficult", "D-threshold", 1, 2),
++    ("difficult", "D-conflict", 1, 1),
++    ("rare", "R-long-lead", 2, 2),
++    ("rare", "R-multi-noshow", 1, 2),
++    ("rare", "R-dense-history", 2, 1),
++    ("common", "C-typical", 8, 7),
++]
++
++JUSTIFICATION = {
++    "D-threshold": "lead_days={lead} is within 2 days of the V0 rule boundary (lead_days > 14)",
++    "D-conflict": (
++        "{ns} prior no-show(s) in {pa} prior appointments, but the most recent one was "
++        "attended (conflicting indicators)"
++    ),
++    "R-long-lead": "unusually long lead time: {lead} days (>= 60, about 2% of test rows)",
++    "R-multi-noshow": "{ns} prior no-shows (>= 2, about 2% of test rows)",
++    "R-dense-history": "dense history: {pa} prior appointments (>= 5, about 4% of test rows)",
++    "C-typical": "typical booking: lead_days={lead}, {pa} prior appointment(s), {ns} no-show(s)",
++}
++
++
++def subcategory(row: pd.Series) -> str:
++    if 13 <= row.lead_days <= 16:
++        return "D-threshold"
++    if row.prior_noshows >= 1 and row.last_appt_was_noshow == 0:
++        return "D-conflict"
++    if row.lead_days >= 60:
++        return "R-long-lead"
++    if row.prior_noshows >= 2:
++        return "R-multi-noshow"
++    if row.prior_appointments >= 5:
++        return "R-dense-history"
++    return "C-typical"
++
++
++def select(features: pd.DataFrame, seed: int = SEED) -> pd.DataFrame:
++    pool = features[features["split"] == "test"].sort_values("source_row").copy()
++    pool["subcategory"] = pool.apply(subcategory, axis=1)
++    used_patients: set[str] = set()
++    picked: list[pd.DataFrame] = []
++    for category, sub, n_attend, n_noshow in QUOTAS:
++        for label, n in ((0, n_attend), (1, n_noshow)):
++            cand = pool[
++                (pool["subcategory"] == sub)
++                & (pool["no_show"] == label)
++                & (~pool["patient_key"].isin(used_patients))
++            ]
++            # one row per patient, then a fixed-seed sample
++            cand = cand.drop_duplicates("patient_key")
++            if len(cand) < n:
++                raise RuntimeError(f"not enough candidates for {sub}/{label}")
++            chosen = cand.sample(n=n, random_state=seed).copy()
++            chosen["category"] = category
++            used_patients.update(chosen["patient_key"])
++            picked.append(chosen)
++    cases = pd.concat(picked).reset_index(drop=True)
++    cases.insert(0, "case_id", [f"A4-{i:02d}" for i in range(1, len(cases) + 1)])
++    cases["expected_label"] = cases["no_show"].map({1: "NO_SHOW", 0: "ATTENDED"})
++    cases["source"] = cases["source_row"].map(
++        lambda r: f"{SOURCE}; CSV data row {r} (0-based, header excluded)"
++    )
++    cases["selection_justification"] = cases.apply(
++        lambda r: JUSTIFICATION[r.subcategory].format(
++            lead=int(r.lead_days), ns=int(r.prior_noshows), pa=int(r.prior_appointments)
++        ),
++        axis=1,
++    )
++    cols = (
++        ["case_id", "category", "subcategory"]
++        + FeatureVector.names()
++        + ["expected_label", "source", "selection_justification"]
++    )
++    return cases[cols]  # patient_key and raw ids are deliberately not written
++
++
++def main() -> int:
++    if not FEATURES_CSV.exists():
++        print(f"missing {FEATURES_CSV}; run python -m training.prepare_data", file=sys.stderr)
++        return 1
++    cases = select(pd.read_csv(FEATURES_CSV))
++    cases.to_csv(OUT_CSV, index=False)
++    print(f"wrote {len(cases)} cases to {OUT_CSV}")
++    print(cases.groupby(["category", "expected_label"]).size().to_string())
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/risk_service/activation_gate.py b/risk_service/activation_gate.py
+new file mode 100644
+index 0000000..0ba7757
+--- /dev/null
++++ b/risk_service/activation_gate.py
+@@ -0,0 +1,109 @@
++"""RQ-08 model activation gate: an unevaluated or weak model must never become active.
++
++Assignment 4 repair. The A3 report (Section 3, "RQ-08 Model Activation Gate") describes
++this gate, but the commit that contained it (d558ab1) was never pushed to the shared
++repository, so `a3-final` (755483f) has no gate. This module implements the rules exactly
++as the A3 report states them:
++
++  * the mock model is exempt only while ALLOW_MOCK_MODEL is true (default, as in A3);
++  * any other model is REJECTED if its artifact is missing, if EVAL_DIR has no evaluation
++    manifest named <model_version>.json, if the manifest's model_version differs, if a
++    metric is missing or not finite, or if it misses a threshold:
++    ROC-AUC >= 0.65, PR-AUC >= 0.30, Brier <= 0.25, n_samples >= 50.
++
++A rejected model is recorded with is_active = 0, never replaces the active model, and
++/score answers 503 so the scheduler uses the deterministic rule.
++"""
++
++from __future__ import annotations
++
++import json
++import math
++from dataclasses import dataclass
++from pathlib import Path
++
++PASSED = "PASSED"
++REJECTED = "REJECTED"
++EXEMPT_MOCK = "EXEMPT_MOCK"
++
++
++class ActivationGateError(RuntimeError):
++    """Raised by /score when the configured model was rejected by the gate."""
++
++
++@dataclass(frozen=True)
++class GateThresholds:
++    min_roc_auc: float = 0.65
++    min_pr_auc: float = 0.30
++    max_brier_score: float = 0.25
++    min_eval_samples: int = 50
++
++
++@dataclass(frozen=True)
++class GateDecision:
++    allowed: bool
++    gate_status: str
++    reason: str
++    model_type: str
++    model_version: str
++    metrics_path: str | None = None
++
++
++def manifest_path(eval_dir: str | Path, model_version: str) -> Path:
++    return Path(eval_dir) / f"{model_version}.json"
++
++
++def _reject(model_type: str, version: str, reason: str, path: Path | None = None) -> GateDecision:
++    return GateDecision(False, REJECTED, reason, model_type, version, str(path) if path else None)
++
++
++def _number(manifest: dict, key: str) -> float | None:
++    value = manifest.get(key)
++    if isinstance(value, bool) or not isinstance(value, int | float):
++        return None
++    value = float(value)
++    return value if math.isfinite(value) else None
++
++
++def evaluate_activation_gate(
++    model_type: str,
++    model_version: str,
++    artifact_path: str | Path | None,
++    eval_dir: str | Path,
++    thresholds: GateThresholds | None = None,
++    allow_mock: bool = True,
++) -> GateDecision:
++    t = thresholds or GateThresholds()
++    model_type = model_type.lower()
++    if model_type == "mock":
++        if allow_mock:
++            return GateDecision(True, EXEMPT_MOCK, "mock model allowed", model_type, model_version)
++        return _reject(model_type, model_version, "mock model not allowed (ALLOW_MOCK_MODEL)")
++    if artifact_path is None or not Path(artifact_path).exists():
++        return _reject(model_type, model_version, "no trained artifact")
++    path = manifest_path(eval_dir, model_version)
++    if not path.exists():
++        return _reject(model_type, model_version, "no evaluation manifest", path)
++    try:
++        manifest = json.loads(path.read_text(encoding="utf-8"))
++    except (OSError, ValueError):
++        return _reject(model_type, model_version, "evaluation manifest unreadable", path)
++    if not isinstance(manifest, dict) or manifest.get("model_version") != model_version:
++        return _reject(model_type, model_version, "manifest model_version mismatch", path)
++    roc, pr, brier = (_number(manifest, k) for k in ("roc_auc", "pr_auc", "brier_score"))
++    n = _number(manifest, "n_samples")
++    if roc is None or pr is None or brier is None or n is None:
++        return _reject(model_type, model_version, "manifest metric missing or not finite", path)
++    failures = []
++    if n < t.min_eval_samples:
++        failures.append(f"n_samples {int(n)} < {t.min_eval_samples}")
++    if roc < t.min_roc_auc:
++        failures.append(f"roc_auc {roc:.4f} < {t.min_roc_auc}")
++    if pr < t.min_pr_auc:
++        failures.append(f"pr_auc {pr:.4f} < {t.min_pr_auc}")
++    if brier > t.max_brier_score:
++        failures.append(f"brier_score {brier:.4f} > {t.max_brier_score}")
++    if failures:
++        return _reject(model_type, model_version, "; ".join(failures), path)
++    reason = f"roc_auc {roc:.4f}, pr_auc {pr:.4f}, brier {brier:.4f}, n {int(n)}"
++    return GateDecision(True, PASSED, reason, model_type, model_version, str(path))
+diff --git a/risk_service/app.py b/risk_service/app.py
+index 5322cc0..0e9d6a4 100644
+--- a/risk_service/app.py
++++ b/risk_service/app.py
+@@ -22,9 +22,10 @@ from config.json_logger import log_event, safe_field_name
+ from config.settings import Settings, get_settings, load_policy_thresholds
+ from data_access.db import connect, init_db
+ from data_access.repositories import AdminIncidentRepository, ModelVersionRepository
++from risk_service.activation_gate import ActivationGateError
+ from risk_service.features import AppointmentNotFoundError, FeatureBuilder
+ from risk_service.models.base import RiskModel
+-from risk_service.registry import load_model
++from risk_service.registry import load_model_with_gate
+ from risk_service.validator import (
+     InputValidationError,
+     OutputValidationError,
+@@ -51,14 +52,36 @@ class ScoreResponse(BaseModel):
+ 
+ def create_app(settings: Settings | None = None, model: RiskModel | None = None) -> FastAPI:
+     settings = settings or get_settings()
+-    model = model or load_model(settings)
++    # An injected model (tests, demo) is the caller's explicit choice and is not gated.
++    # A model loaded from configuration must pass the RQ-08 activation gate (A4 repair).
++    gate = None
++    if model is None:
++        model, gate = load_model_with_gate(settings)
+     app = FastAPI(title="OpenEMR No-Show Risk Service", version="0.1.0")
+     app.state.settings = settings
+     app.state.model = model
++    app.state.gate = gate
++    activated = gate is None or gate.allowed
+ 
+     with connect(settings.db_path) as conn:
+         init_db(conn)
+-        ModelVersionRepository(conn).set_active(model.version, settings.active_model)
++        repo = ModelVersionRepository(conn)
++        artifact = getattr(model, "artifact_path", None)
++        artifact_str = str(artifact) if artifact is not None else None
++        if activated:
++            repo.set_active(model.version, settings.active_model, artifact_str)
++        else:
++            repo.record_rejected(
++                model.version, settings.active_model, artifact_str, gate.metrics_path
++            )
++    if not activated:
++        log_event(
++            settings.log_dir,
++            "risk_service.jsonl",
++            event="activation_gate_blocked",
++            model_version=model.version,
++            error_type="ActivationGateError",
++        )
+ 
+     @app.middleware("http")
+     async def require_api_key(request: Request, call_next):
+@@ -123,6 +146,8 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
+                     raise InputValidationError("stored appointment data is malformed") from exc
+                 features = validate_features(raw_features)
+                 thresholds = load_policy_thresholds(conn)
++            if not activated:
++                raise ActivationGateError("model rejected by the RQ-08 activation gate")
+             value = validate_score(m.predict(features))
+         except InputValidationError as exc:
+             _log_error(settings, request_id, body.eid, m.version, exc)
+@@ -130,6 +155,12 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
+         except AppointmentNotFoundError as exc:
+             _log_error(settings, request_id, body.eid, m.version, exc)
+             raise HTTPException(status_code=404, detail="appointment not found") from exc
++        except ActivationGateError as exc:  # RQ-08: model not activated -> caller uses rule
++            _log_error(settings, request_id, body.eid, m.version, exc)
++            raise HTTPException(
++                status_code=503,
++                detail={"error": "model_not_activated", "message": "model not activated"},
++            ) from exc
+         except OutputValidationError as exc:  # model answered, but out of contract
+             _log_error(settings, request_id, body.eid, m.version, exc)
+             raise HTTPException(
+diff --git a/risk_service/models/gbm.py b/risk_service/models/gbm.py
+index 42ceb1b..a4d54e6 100644
+--- a/risk_service/models/gbm.py
++++ b/risk_service/models/gbm.py
+@@ -1,9 +1,13 @@
+-"""Calibrated HistGradientBoosting adapter (sigmoid calibration). PLACEHOLDER.
++"""Calibrated HistGradientBoosting adapter (sigmoid calibration).
+ 
+-training/train.py (Member 1) will save a fitted CalibratedClassifierCV(
+-HistGradientBoostingClassifier(...), method="sigmoid") to MODEL_DIR/gbm.joblib.
+-Until that artifact exists, predict() raises ModelNotTrainedError and the scheduler
+-falls back to the deterministic rule.
++training/train.py saves a fitted CalibratedClassifierCV(FrozenEstimator(
++HistGradientBoostingClassifier(random_state=42)), method="sigmoid") to MODEL_DIR/gbm.joblib
++as {"model", "version", ...}. Without a usable artifact, predict() raises
++ModelNotTrainedError and the scheduler falls back to the deterministic rule.
++
++A4 fix (A4-D1, found by TC-43): an unreadable or malformed artifact no longer raises in
++__init__ (which stopped the whole risk service from starting). The adapter reports version
++"gbm-unloadable"; the RQ-08 gate then rejects it and /score answers 503.
+ """
+ 
+ from __future__ import annotations
+@@ -14,6 +18,7 @@ from risk_service.features import FeatureVector
+ from risk_service.models.base import ModelNotTrainedError
+ 
+ ARTIFACT_NAME = "gbm.joblib"
++UNLOADABLE_VERSION = "gbm-unloadable"
+ 
+ 
+ class GBMModel:
+@@ -24,9 +29,17 @@ class GBMModel:
+         if self.artifact_path.exists():
+             import joblib
+ 
+-            bundle = joblib.load(self.artifact_path)
+-            self._model = bundle["model"]
+-            self.version = bundle["version"]
++            try:
++                bundle = joblib.load(self.artifact_path)
++                model, version = bundle["model"], bundle["version"]
++            except Exception:  # noqa: BLE001 - corrupt/foreign file: never crash the service
++                self.version = UNLOADABLE_VERSION
++                return
++            if not isinstance(version, str) or not hasattr(model, "predict_proba"):
++                self.version = UNLOADABLE_VERSION
++                return
++            self._model = model
++            self.version = version
+ 
+     def predict(self, features: FeatureVector) -> float:
+         if self._model is None:
+diff --git a/risk_service/registry.py b/risk_service/registry.py
+index 47bea76..66037a7 100644
+--- a/risk_service/registry.py
++++ b/risk_service/registry.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ from config.settings import Settings
++from risk_service.activation_gate import GateDecision, evaluate_activation_gate
+ from risk_service.models.base import RiskModel
+ from risk_service.models.gbm import GBMModel
+ from risk_service.models.logreg import LogRegModel
+@@ -27,3 +28,16 @@ def load_model(settings: Settings) -> RiskModel:
+         raise ValueError(f"Unknown ACTIVE_MODEL {settings.active_model!r}; use one of {AVAILABLE}")
+     assert isinstance(model, RiskModel)
+     return model
++
++
++def load_model_with_gate(settings: Settings) -> tuple[RiskModel, GateDecision]:
++    """Load the configured model and run the RQ-08 activation gate on it (A4 repair)."""
++    model = load_model(settings)
++    decision = evaluate_activation_gate(
++        model_type=settings.active_model,
++        model_version=model.version,
++        artifact_path=getattr(model, "artifact_path", None),
++        eval_dir=settings.eval_dir,
++        allow_mock=settings.allow_mock_model,
++    )
++    return model, decision
+diff --git a/tests/testcases/test_group_c_adapter.py b/tests/testcases/test_group_c_adapter.py
+index 6697aef..21bee71 100644
+--- a/tests/testcases/test_group_c_adapter.py
++++ b/tests/testcases/test_group_c_adapter.py
+@@ -1,5 +1,6 @@
+ """Group C - AI adapter / risk client (TC-09..TC-14)."""
+ 
++import json
+ import time
+ from pathlib import Path
+ 
+@@ -45,31 +46,64 @@ def _write_logreg_bundle(model_dir: Path) -> None:
+ 
+ def test_tc10_provider_swap_via_active_model_only(cfg, tmp_path, monkeypatch):
+     """Changing only the ACTIVE_MODEL config value swaps the model; no code change.
+-    (logreg uses a tiny fixture trained on random data - NOT a real model.)"""
++    (logreg uses a tiny fixture trained on random data - NOT a real model.)
++
++    A4 change (RQ-08 activation gate repair, see docs/a4/regression_summary.csv): a
++    non-mock model is served only if EVAL_DIR holds a passing evaluation manifest for its
++    version. The A3 version of this test expected the un-evaluated logreg fixture to
++    answer 200 and gbm-untrained to become the active row; both are now refused by the
++    gate. The fixture manifest below is test data for the gate, not a real evaluation."""
+     model_dir = tmp_path / "models"
++    eval_dir = tmp_path / "eval"
+     _write_logreg_bundle(model_dir)
+     monkeypatch.setenv("DB_PATH", cfg.db_path)
+     monkeypatch.setenv("LOG_DIR", cfg.log_dir)
+     monkeypatch.setenv("MODEL_DIR", str(model_dir))
++    monkeypatch.setenv("EVAL_DIR", str(eval_dir))
+     eid = seed(cfg.db_path)
+ 
+-    versions = {}
+-    for name in ("mock", "logreg", "gbm"):
++    def run(name):
+         monkeypatch.setenv("ACTIVE_MODEL", name)
+         client = TestClient(create_app(get_settings()))
+-        versions[name] = client.get("/health").json()["model_version"]
+-        resp = client.post("/score", json={"eid": eid})
+-        if name == "gbm":  # no gbm artifact -> service refuses, caller falls back
+-            assert resp.status_code == 503
+-        else:
+-            assert resp.status_code == 200 and 0.0 <= resp.json()["score"] <= 1.0
+-    assert versions == {
+-        "mock": "mock-0.1",
+-        "logreg": "logreg-test-fixture",
+-        "gbm": "gbm-untrained",
+-    }
++        version = client.get("/health").json()["model_version"]
++        return version, client.post("/score", json={"eid": eid})
++
++    # mock is exempt from the gate (ALLOW_MOCK_MODEL default true)
++    version, resp = run("mock")
++    assert version == "mock-0.1"
++    assert resp.status_code == 200 and 0.0 <= resp.json()["score"] <= 1.0
++
++    # logreg artifact without an evaluation manifest -> rejected, caller falls back
++    version, resp = run("logreg")
++    assert version == "logreg-test-fixture"
++    assert resp.status_code == 503
++    assert resp.json()["detail"]["error"] == "model_not_activated"
++
++    # the same artifact with a passing manifest -> served
++    eval_dir.mkdir()
++    (eval_dir / "logreg-test-fixture.json").write_text(
++        json.dumps(
++            {
++                "model_version": "logreg-test-fixture",
++                "roc_auc": 0.70,
++                "pr_auc": 0.35,
++                "brier_score": 0.15,
++                "n_samples": 100,
++            }
++        )
++    )
++    version, resp = run("logreg")
++    assert resp.status_code == 200 and 0.0 <= resp.json()["score"] <= 1.0
++
++    # gbm without artifact -> rejected and never marked active
++    version, resp = run("gbm")
++    assert version == "gbm-untrained"
++    assert resp.status_code == 503
++
+     active = rows(cfg.db_path, "SELECT version FROM ai_model_version WHERE is_active = 1")
+-    assert active == [{"version": "gbm-untrained"}]
++    assert active == [{"version": "logreg-test-fixture"}]
++    rejected = rows(cfg.db_path, "SELECT version FROM ai_model_version WHERE is_active = 0")
++    assert {"version": "gbm-untrained"} in rejected
+ 
+ 
+ @pytest.mark.parametrize(
+diff --git a/tests/testcases/test_group_g_nonfunctional.py b/tests/testcases/test_group_g_nonfunctional.py
+index b914c69..33cf534 100644
+--- a/tests/testcases/test_group_g_nonfunctional.py
++++ b/tests/testcases/test_group_g_nonfunctional.py
+@@ -142,7 +142,16 @@ def test_tc33_secret_scan_repo_and_history():
+ 
+     ever_tracked = set(_git("log", "--all", "--name-only", "--pretty=format:").split())
+     assert ".env" not in ever_tracked
+-    assert not [f for f in ever_tracked if f.endswith((".joblib", ".csv", ".db"))]
++    # A4 change (docs/a4/regression_summary.csv): Assignment 4 must submit its de-identified
++    # evaluation CSVs. Only these exact files are allowed; data/ CSVs (the Kaggle file and
++    # features.csv), every other CSV, model artifacts and databases are still refused.
++    a4_evaluation_csvs = {
++        "eval/a4_test_cases.csv",
++        "eval/a4_results.csv",
++        "docs/a4/regression_summary.csv",
++    }
++    tracked_data = [f for f in ever_tracked if f.endswith((".joblib", ".csv", ".db"))]
++    assert not [f for f in tracked_data if f not in a4_evaluation_csvs]
+     for line in Path(REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
+         if line.strip() and not line.startswith("#"):
+             assert line.strip().endswith("="), f".env.example has a value: {line.split('=')[0]}"
+diff --git a/tests/testcases/test_group_h_not_run.py b/tests/testcases/test_group_h_not_run.py
+index b373861..60b4153 100644
+--- a/tests/testcases/test_group_h_not_run.py
++++ b/tests/testcases/test_group_h_not_run.py
+@@ -1,9 +1,28 @@
+-"""TC-35..TC-39: not executable in this prototype yet (kept so the TC ids stay visible)."""
++"""TC-35..TC-39.
++
++TC-35..37 (UI) are still not executable: the web UI described in the A3 report was in the
++unpushed commit d558ab1 and is not in this repository.
++
++TC-38/39 were Blocked in A3 because eval/evaluate.py was a placeholder. A4 implements the
++evaluation (eval/evaluate.py), so they now run with the definitions from the A3 report's
++test table: TC-38 "baseline and AI evaluated on the same split with seed 42" and TC-39
++"evaluation reproducibility: run TC-38 twice, identical metrics" (A4 change, see
++docs/a4/regression_summary.csv). Both need the trained artifact and data/features.csv and
++skip with a reason if those have not been produced.
++"""
++
++import json
++import math
+ 
+ import pytest
+ 
+-NO_UI = "Not run - no UI in prototype"
+-BLOCKED = "Blocked - needs Member 1's eval/evaluate.py, which is still a placeholder"
++from config.settings import REPO_ROOT
++from risk_service.activation_gate import evaluate_activation_gate
++
++NO_UI = "Not run - no UI in this repository (A3 UI commit d558ab1 was never pushed)"
++MODEL_DIR = REPO_ROOT / "data" / "models"
++EVAL_DIR = REPO_ROOT / "eval" / "results"
++FEATURES_CSV = REPO_ROOT / "data" / "features.csv"
+ 
+ 
+ @pytest.mark.skip(reason=NO_UI)
+@@ -21,11 +40,52 @@ def test_tc37_ui():
+     pass
+ 
+ 
+-@pytest.mark.skip(reason=BLOCKED)
++needs_artifacts = pytest.mark.skipif(
++    not ((MODEL_DIR / "gbm.joblib").exists() and FEATURES_CSV.exists()),
++    reason="needs the trained artifact and data/features.csv (README: training commands)",
++)
++
++
++def _evaluate() -> dict:
++    from eval.evaluate import evaluate, set_seeds
++
++    set_seeds()
++    return evaluate(FEATURES_CSV, MODEL_DIR)
++
++
++@needs_artifacts
+ def test_tc38_model_evaluation():
+-    pass
++    """RQ-08: the V0 rule and the V2 model are evaluated on the same held-out test split
++    (seed 42); the stored manifest matches the artifact and the gate follows the numbers."""
++    from eval.evaluate import manifest_from
++
++    report = _evaluate()
++    assert report["split"] == "test" and report["seed"] == 42
++    rule, gbm = report["v0_rule"], report["v2_gbm"]
++    n_rule = rule["tp"] + rule["fp"] + rule["tn"] + rule["fn"]
++    n_gbm = sum(gbm["high_as_noshow"][k] for k in ("tp", "fp", "tn", "fn"))
++    assert n_rule == n_gbm == report["n_samples"] >= 50
++    manifest = manifest_from(report)
++    for key in ("roc_auc", "pr_auc", "brier_score"):
++        assert math.isfinite(manifest[key]) and 0.0 <= manifest[key] <= 1.0
++    stored = json.loads((EVAL_DIR / f"{manifest['model_version']}.json").read_text())
++    for key in ("model_version", "roc_auc", "pr_auc", "brier_score", "n_samples"):
++        assert stored[key] == manifest[key], key
++    decision = evaluate_activation_gate(
++        "gbm", manifest["model_version"], MODEL_DIR / "gbm.joblib", EVAL_DIR
++    )
++    expected = (
++        manifest["roc_auc"] >= 0.65
++        and manifest["pr_auc"] >= 0.30
++        and manifest["brier_score"] <= 0.25
++    )
++    assert decision.allowed is expected
+ 
+ 
+-@pytest.mark.skip(reason=BLOCKED)
++@needs_artifacts
+ def test_tc39_model_evaluation():
+-    pass
++    """RQ-08: running the TC-38 evaluation twice with seed 42 gives identical metrics."""
++    first, second = _evaluate(), _evaluate()
++    for report in (first, second):
++        report.pop("evaluated_at")
++    assert first == second
+diff --git a/tests/testcases/test_group_i_a4_model.py b/tests/testcases/test_group_i_a4_model.py
+new file mode 100644
+index 0000000..fbcac3b
+--- /dev/null
++++ b/tests/testcases/test_group_i_a4_model.py
+@@ -0,0 +1,351 @@
++"""Group I - Assignment 4 tests for the trained V2 model (TC-40..TC-44).
++
++Tests that need the real Kaggle-trained artifact (data/models/gbm.joblib, its manifest in
++eval/results/ and data/features.csv) skip with a clear reason when those files have not
++been produced (python -m training.prepare_data && python -m training.train &&
++python -m eval.evaluate). The other checks use small fixtures written by the test itself.
++"""
++
++from __future__ import annotations
++
++import math
++import time
++from dataclasses import replace
++from pathlib import Path
++
++import joblib
++import numpy as np
++import pandas as pd
++import pytest
++from fastapi.testclient import TestClient
++
++from config.settings import REPO_ROOT
++from risk_service.activation_gate import evaluate_activation_gate, manifest_path
++from risk_service.app import create_app
++from risk_service.features import FeatureVector
++from risk_service.models.gbm import ARTIFACT_NAME, GBMModel
++from risk_service.validator import InputValidationError, validate_features, validate_score
++from tests.testcases.helpers import DEAD_URL, book_and_wait, req, rows, seed
++
++REAL_MODEL_DIR = REPO_ROOT / "data" / "models"
++REAL_EVAL_DIR = REPO_ROOT / "eval" / "results"
++FEATURES_CSV = REPO_ROOT / "data" / "features.csv"
++CASES_CSV = REPO_ROOT / "eval" / "a4_test_cases.csv"
++needs_model = pytest.mark.skipif(
++    not (REAL_MODEL_DIR / ARTIFACT_NAME).exists(),
++    reason="needs data/models/gbm.joblib (run python -m training.train)",
++)
++needs_features = pytest.mark.skipif(
++    not FEATURES_CSV.exists(),
++    reason="needs data/features.csv (run python -m training.prepare_data)",
++)
++
++BASE = dict(
++    lead_days=7.0,
++    weekday=2.0,
++    hour_of_day=9.0,
++    month=5.0,
++    same_day_booking=0.0,
++    prior_appointments=2.0,
++    prior_noshows=1.0,
++    prior_noshow_rate=0.5,
++    prior_cancellations=0.0,
++    days_since_last_appt=30.0,
++    last_appt_was_noshow=1.0,
++    provider_noshow_rate=0.1,
++    provider_appts_same_day=10.0,
++    patient_appts_same_day=1.0,
++)
++
++
++def fv(**changes) -> FeatureVector:
++    return FeatureVector(**{**BASE, **changes})
++
++
++class SpyModel:
++    """Wraps a model and counts predict() calls."""
++
++    def __init__(self, inner, delay_ms: int = 0) -> None:
++        self.inner = inner
++        self.version = inner.version
++        self.artifact_path = getattr(inner, "artifact_path", None)
++        self.delay_ms = delay_ms
++        self.calls = 0
++
++    def predict(self, features: FeatureVector) -> float:
++        self.calls += 1
++        if self.delay_ms:
++            time.sleep(self.delay_ms / 1000)
++        return self.inner.predict(features)
++
++
++class FixedProba:
++    """Picklable stand-in estimator that returns a fixed predict_proba row (TC-42)."""
++
++    def __init__(self, row: list[float]) -> None:
++        self.row = row
++
++    def predict_proba(self, x):
++        return np.array([self.row] * len(x))
++
++
++def gbm_settings(cfg, model_dir: Path, eval_dir: Path):
++    return replace(cfg, active_model="gbm", model_dir=str(model_dir), eval_dir=str(eval_dir))
++
++
++# --------------------------------------------------------------------------- TC-40
++
++
++@needs_model
++def test_tc40_trained_model_boundary_values(cfg):
++    """RQ-15 / RQ-12: the trained model at the edges of the valid input range."""
++    model = SpyModel(GBMModel(REAL_MODEL_DIR))
++    assert model.version.startswith("gbm-a4-")
++    lows = fv(
++        lead_days=0.0,
++        same_day_booking=1.0,
++        prior_appointments=0.0,
++        prior_noshows=0.0,
++        prior_noshow_rate=0.0,
++        days_since_last_appt=-1.0,
++        last_appt_was_noshow=0.0,
++    )
++    for features in (
++        lows,
++        fv(lead_days=730.0),
++        fv(prior_appointments=28.0, prior_noshows=28.0, prior_noshow_rate=1.0),
++    ):
++        score = validate_score(model.predict(validate_features(features)))
++        assert 0.0 <= score <= 1.0
++    calls = model.calls
++    with pytest.raises(InputValidationError):
++        validate_features(fv(lead_days=731.0))  # one past the validator maximum
++    assert model.calls == calls  # rejected before the model
++
++    # I2 defaults: hour_of_day and the two provider features were constant in training,
++    # so the trained model must give the same score whatever they are at serving time.
++    ref = model.predict(fv(hour_of_day=0.0))
++    for change in (
++        {"hour_of_day": 23.0},
++        {"provider_noshow_rate": 0.9},
++        {"provider_appts_same_day": 40.0},
++    ):
++        assert model.predict(fv(**change)) == ref, change
++
++
++@needs_model
++def test_tc40b_boundary_through_service_with_gate(cfg):
++    """Same boundaries end-to-end: real artifact + real manifest pass the RQ-08 gate."""
++    settings = gbm_settings(cfg, REAL_MODEL_DIR, REAL_EVAL_DIR)
++    app = create_app(settings)
++    assert app.state.gate.allowed, app.state.gate.reason
++    client = TestClient(app)
++    e0 = seed(cfg.db_path, date="2026-04-30", booked="2026-04-30 08:00:00")  # lead 0
++    e730 = seed(cfg.db_path, date="2028-04-29", booked="2026-04-30 08:00:00")  # lead 730
++    e731 = seed(cfg.db_path, date="2028-04-30", booked="2026-04-30 08:00:00")  # lead 731
++    for eid in (e0, e730):
++        resp = client.post("/score", json={"eid": eid})
++        assert resp.status_code == 200
++        assert 0.0 <= resp.json()["score"] <= 1.0
++        assert resp.json()["model_version"].startswith("gbm-a4-")
++    assert client.post("/score", json={"eid": e731}).status_code == 422
++
++
++# --------------------------------------------------------------------------- TC-41
++
++
++@pytest.mark.parametrize(
++    "changes",
++    [
++        {"lead_days": math.nan},
++        {"lead_days": math.inf},
++        {"lead_days": -1.0},
++        {"weekday": 7.0},
++        {"month": 0.0},
++        {"prior_noshow_rate": 1.5},
++        {"prior_noshows": 3.0, "prior_appointments": 2.0},
++        {"days_since_last_appt": -2.0},
++    ],
++    ids=["nan", "inf", "neg-lead", "weekday-7", "month-0", "rate-1.5", "noshows>appts", "dsl-2"],
++)
++def test_tc41_invalid_feature_input_rejected_before_model(changes):
++    """RQ-12: an invalid FeatureVector never reaches the V2 model."""
++    model = SpyModel(GBMModel(REAL_MODEL_DIR))
++    with pytest.raises(InputValidationError):
++        model.predict(validate_features(fv(**changes)))
++    assert model.calls == 0
++
++
++# --------------------------------------------------------------------------- TC-42
++
++
++@pytest.mark.parametrize(
++    "row, error",
++    [
++        ([-0.2, 1.2], "ai_output_invalid"),
++        ([0.5, math.nan], "ai_output_invalid"),
++        ([1.0], "model_unavailable"),  # wrong shape: only one column
++    ],
++    ids=["above-1", "nan", "wrong-shape"],
++)
++def test_tc42_malformed_gbm_output_blocked(cfg, tmp_path, row, error):
++    """RQ-14 / RQ-11: a GBM artifact that answers out of contract is never used."""
++    model_dir = tmp_path / "bad_models"
++    model_dir.mkdir()
++    joblib.dump({"model": FixedProba(row), "version": "gbm-bad-fixture"}, model_dir / ARTIFACT_NAME)
++    model = GBMModel(model_dir)
++    eid = seed(cfg.db_path)
++    client = TestClient(create_app(cfg, model=model))  # injected: tests the output checks
++    resp = client.post("/score", json={"eid": eid})
++    assert resp.status_code == 503
++    assert resp.json()["detail"]["error"] == error
++    assert rows(cfg.db_path, "SELECT COUNT(*) AS n FROM noshow_risk_prediction") == [{"n": 0}]
++
++
++def test_tc42b_out_of_range_output_falls_back_and_is_reviewed(
++    cfg, tmp_path, service, http_client, workflow
++):
++    """End-to-end: the scheduler keeps the rule and queues ai_output_invalid for review."""
++    model_dir = tmp_path / "bad_models"
++    model_dir.mkdir()
++    joblib.dump({"model": FixedProba([-0.2, 1.2]), "version": "gbm-bad"}, model_dir / ARTIFACT_NAME)
++    srv = service(GBMModel(model_dir))
++    _, result = book_and_wait(workflow(http_client(srv.url)), req())
++    assert result.decision.source == "RULE"
++    assert result.decision.fallback_used is True
++    assert result.decision.review_reason == "ai_output_invalid"
++    stored = rows(cfg.db_path, "SELECT score, source FROM noshow_risk_prediction")
++    assert stored == [{"score": None, "source": "RULE"}]
++
++
++# --------------------------------------------------------------------------- TC-43
++
++
++@needs_model
++def test_tc43_slow_trained_model_times_out_to_rule(cfg, service, http_client, workflow):
++    """RQ-06 / RQ-07 / RQ-11: V2 slower than the 300 ms budget -> rule, booking saved."""
++    slow = SpyModel(GBMModel(REAL_MODEL_DIR), delay_ms=1000)
++    srv = service(slow)
++    start = time.perf_counter()
++    eid, result = book_and_wait(workflow(http_client(srv.url, timeout_ms=300)), req())
++    assert eid > 0
++    assert result.decision.source == "RULE"
++    assert result.decision.fallback_used is True
++    assert result.decision.needs_review is False  # plain unavailability is not reviewed
++    assert result.round_trip_ms < 600
++    assert time.perf_counter() - start < 5
++    assert rows(cfg.db_path, "SELECT COUNT(*) AS n FROM openemr_postcalendar_events") == [{"n": 1}]
++
++
++def test_tc43b_rejected_or_broken_model_falls_back(cfg, tmp_path, http_client, workflow):
++    """RQ-08 / RQ-11: gate rejection, a corrupt artifact and a dead service all give RULE."""
++    # (a) artifact with no evaluation manifest -> gate REJECTED -> 503 model_not_activated
++    model_dir, eval_dir = tmp_path / "m", tmp_path / "e"
++    model_dir.mkdir()
++    joblib.dump(
++        {"model": FixedProba([0.1, 0.9]), "version": "gbm-unevaluated"}, model_dir / ARTIFACT_NAME
++    )
++    app = create_app(gbm_settings(cfg, model_dir, eval_dir))
++    assert not app.state.gate.allowed
++    assert app.state.gate.reason == "no evaluation manifest"
++    eid = seed(cfg.db_path)
++    resp = TestClient(app).post("/score", json={"eid": eid})
++    assert resp.status_code == 503
++    assert resp.json()["detail"]["error"] == "model_not_activated"
++    assert rows(cfg.db_path, "SELECT version, is_active FROM ai_model_version") == [
++        {"version": "gbm-unevaluated", "is_active": 0}
++    ]
++
++    # (b) corrupt artifact: the service must still start, refuse to score, and not activate
++    (model_dir / ARTIFACT_NAME).write_bytes(b"not a joblib file")
++    app = create_app(gbm_settings(cfg, model_dir, eval_dir))
++    assert not app.state.gate.allowed
++    assert TestClient(app).post("/score", json={"eid": eid}).status_code == 503
++
++    # (c) service unreachable -> booking saved, rule decides
++    _, result = book_and_wait(workflow(http_client(DEAD_URL)), req(start="10:00"))
++    assert (result.decision.source, result.decision.fallback_used) == ("RULE", True)
++
++
++# --------------------------------------------------------------------------- TC-44
++
++
++def _toy_raw() -> pd.DataFrame:
++    """Hand-made rows (test fixture, not evaluation data) for the leakage rules."""
++    rows_ = [
++        # pid, appt id, scheduled (booking moment), appointment day, no-show
++        (1, 11, "2016-05-01T08:00:00Z", "2016-05-01T00:00:00Z", "Yes"),  # A: same-day no-show
++        (1, 12, "2016-05-01T09:00:00Z", "2016-05-10T00:00:00Z", "No"),  # B: booked day of A
++        (1, 13, "2016-05-02T08:00:00Z", "2016-05-05T00:00:00Z", "Yes"),  # C: booked after A
++        (1, 14, "2016-04-20T08:00:00Z", "2016-05-08T00:00:00Z", "Yes"),  # D: after C's booking
++        (1, 15, "2016-05-02T10:00:00Z", "2016-05-05T00:00:00Z", "No"),  # E: same day as C
++    ]
++    return pd.DataFrame(
++        rows_, columns=["PatientId", "AppointmentID", "ScheduledDay", "AppointmentDay", "No-show"]
++    )
++
++
++def test_tc44_leakage_rules_in_prepare_data(tmp_path):
++    """RQ-15 / RQ-08: history = outcomes known at booking time only; label never used."""
++    from training import prepare_data as pdp
++
++    csv = tmp_path / "toy.csv"
++    _toy_raw().to_csv(csv, index=False)
++    raw, _ = pdp.drop_invalid(pdp.load_raw(csv))
++    feats = pdp.build_features(raw).set_index("source_row")
++    # B was booked on A's day: A's outcome was not known yet -> no history
++    assert feats.loc[1, "prior_appointments"] == 0 and feats.loc[1, "prior_noshows"] == 0
++    # C was booked the day after A: A (no-show) counts; D (on 05-08) and E do not
++    assert feats.loc[2, "prior_appointments"] == 1 and feats.loc[2, "prior_noshows"] == 1
++    assert feats.loc[2, "last_appt_was_noshow"] == 1
++    # same-day count only includes bookings already made: C (08:00) sees 1, E (10:00) sees 2
++    assert feats.loc[2, "patient_appts_same_day"] == 1
++    assert feats.loc[4, "patient_appts_same_day"] == 2
++    # flipping the target's own label must not change its features
++    flipped = _toy_raw()
++    flipped.loc[2, "No-show"] = "No"
++    flipped.to_csv(csv, index=False)
++    raw2, _ = pdp.drop_invalid(pdp.load_raw(csv))
++    feats2 = pdp.build_features(raw2).set_index("source_row")
++    cols = FeatureVector.names()
++    assert feats.loc[2, cols].equals(feats2.loc[2, cols])
++    # I2 defaults are constant
++    assert set(feats["hour_of_day"]) == {0.0}
++    assert set(feats["provider_noshow_rate"]) == {0.0}
++    assert set(feats["provider_appts_same_day"]) == {1.0}
++
++
++@needs_features
++def test_tc44b_grouped_split_and_test_cases_held_out():
++    """Seed-42 PatientId split: no patient in two splits; all 30 cases from test patients."""
++    feats = pd.read_csv(FEATURES_CSV)
++    assert (feats.groupby("patient_key")["split"].nunique() == 1).all()
++    cases = pd.read_csv(CASES_CSV)
++    assert len(cases) == 30
++    rows_ = cases["source"].str.extract(r"CSV data row (\d+)")[0].astype(int)
++    split = feats.set_index("source_row").loc[rows_, "split"]
++    assert set(split) == {"test"}
++    assert not {"patient_key", "PatientId", "AppointmentID"} & set(cases.columns)
++
++
++@needs_features
++@needs_model
++def test_tc44c_training_and_evaluation_reproducible(tmp_path):
++    """Retraining with seed 42 gives the same version and identical scores; the stored
++    manifest matches the artifact and the gate decision is reproducible."""
++    from training import train as tr
++
++    model, _ = tr.train(FEATURES_CSV)
++    stored = joblib.load(REAL_MODEL_DIR / ARTIFACT_NAME)
++    version = tr.make_version(tr.data_fingerprint(FEATURES_CSV))
++    assert version == stored["version"]
++    cases = pd.read_csv(CASES_CSV)[FeatureVector.names()].to_numpy(dtype=float)
++    assert np.array_equal(
++        model.predict_proba(cases)[:, 1], stored["model"].predict_proba(cases)[:, 1]
++    )
++    decisions = [
++        evaluate_activation_gate("gbm", version, REAL_MODEL_DIR / ARTIFACT_NAME, REAL_EVAL_DIR)
++        for _ in range(2)
++    ]
++    assert decisions[0] == decisions[1]
++    assert manifest_path(REAL_EVAL_DIR, version).exists()
+diff --git a/tests/unit/test_activation_gate.py b/tests/unit/test_activation_gate.py
+new file mode 100644
+index 0000000..c0a5b9a
+--- /dev/null
++++ b/tests/unit/test_activation_gate.py
+@@ -0,0 +1,37 @@
++"""RQ-08 activation gate rules (A4 repair, see risk_service/activation_gate.py)."""
++
++import json
++
++import pytest
++
++from risk_service.activation_gate import PASSED, REJECTED, evaluate_activation_gate
++
++
++@pytest.mark.parametrize(
++    "manifest, reason_part",
++    [
++        ({"roc_auc": 0.64, "pr_auc": 0.40, "brier_score": 0.10, "n_samples": 500}, "roc_auc"),
++        ({"roc_auc": 0.80, "pr_auc": 0.29, "brier_score": 0.10, "n_samples": 500}, "pr_auc"),
++        ({"roc_auc": 0.80, "pr_auc": 0.40, "brier_score": 0.26, "n_samples": 500}, "brier"),
++        ({"roc_auc": 0.80, "pr_auc": 0.40, "brier_score": 0.10, "n_samples": 49}, "n_samples"),
++        ({"roc_auc": "0.9", "pr_auc": 0.40, "brier_score": 0.10, "n_samples": 500}, "missing"),
++        ({"roc_auc": 0.65, "pr_auc": 0.30, "brier_score": 0.25, "n_samples": 50}, None),
++    ],
++    ids=["roc", "pr", "brier", "samples", "not-number", "exact-limits"],
++)
++def test_rq08_gate_thresholds(tmp_path, manifest, reason_part):
++    """RQ-08: the gate applies the A3 thresholds to the evaluation manifest (limits
++    inclusive), and refuses a missing or mismatched manifest. (A4 requirement test.)"""
++    artifact = tmp_path / "gbm.joblib"
++    artifact.write_bytes(b"x")
++    (tmp_path / "gbm-v.json").write_text(json.dumps({"model_version": "gbm-v", **manifest}))
++    decision = evaluate_activation_gate("gbm", "gbm-v", artifact, tmp_path)
++    if reason_part is None:
++        assert decision.gate_status == PASSED and decision.allowed
++    else:
++        assert decision.gate_status == REJECTED and not decision.allowed
++        assert reason_part in decision.reason
++    assert not evaluate_activation_gate("gbm", "gbm-other", artifact, tmp_path).allowed
++    (tmp_path / "gbm-w.json").write_text(json.dumps({"model_version": "gbm-v", **manifest}))
++    mismatch = evaluate_activation_gate("gbm", "gbm-w", artifact, tmp_path)
++    assert mismatch.reason == "manifest model_version mismatch"
+diff --git a/training/prepare_data.py b/training/prepare_data.py
+index 13ded27..28c7d3f 100644
+--- a/training/prepare_data.py
++++ b/training/prepare_data.py
+@@ -1,35 +1,189 @@
+-"""PLACEHOLDER (Member 1 - Raheel): Kaggle CSV -> feature table.
+-
+-Input:  data/KaggleV2-May-2016.csv (not committed; download from Kaggle "Medical
+-        Appointment No Shows").
+-Output: data/features.csv with the 14 FeatureVector columns + label `no_show` (1/0).
+-
+-Plan:
+-  1. Map columns: PatientId -> pc_pid, AppointmentID -> pc_eid, ScheduledDay -> pc_time,
+-     AppointmentDay -> pc_eventDate, No-show ('Yes'/'No') -> pc_apptstatus ('?'/'@').
+-  2. Rebuild each patient's history and call risk_service.features.compute_features()
+-     so training and serving use the same feature code.
+-  3. Drop identifying columns before writing output.
+-Known gaps: the CSV has no appointment time (hour_of_day) and no provider id
+-(Neighbourhood is the closest proxy) - see PROJECT_STATUS.md, Known issues.
++"""Kaggle "Medical Appointment No Shows" CSV -> leakage-safe feature table (Assignment 4).
++
++Input:  data/KaggleV2-May-2016.csv (public Kaggle dataset, not committed; see README).
++Output: data/features.csv (gitignored) with
++        source_row, patient_key, split, the 14 FeatureVector columns, and label no_show (1/0).
++
++Mapping to the OpenEMR simulation (the same Appointment / compute_features code the
++service uses, so training and serving share one feature implementation):
++
++  PatientId      -> pc_pid  (only used for grouping; never written out raw)
++  AppointmentID  -> pc_eid  (never written out)
++  ScheduledDay   -> pc_time (the booking moment = prediction time)
++  AppointmentDay -> pc_eventDate
++  No-show Yes/No -> pc_apptstatus '?' (no-show) / '@' (arrived)
++
++Leakage rules (I2 / RQ-08, Assignment 4 Step 3):
++  * Prediction time is the booking moment (ScheduledDay). A past appointment is only
++    used as history if its AppointmentDay is strictly BEFORE the booking date, i.e. its
++    outcome was already known when this booking was made. Appointments booked earlier
++    but taking place on/after the booking date are not history.
++  * patient_appts_same_day counts the patient's appointments on the same date that had
++    already been booked at this booking's ScheduledDay (including this one), mirroring
++    what the live database would contain at scoring time.
++  * The label of the target row is never used to build its own features.
++
++Fields the Kaggle CSV does not have (issue I2):
++  * Appointment hour: every AppointmentDay is 00:00:00, so hour_of_day is the literal
++    value 0 for every row (DEFAULT_START_TIME). The feature is constant in training.
++  * Provider id: none. provider_noshow_rate uses compute_features' own default for "no
++    provider history" (0.0) and provider_appts_same_day is 1 (only the target itself is
++    known to belong to the unknown provider). Both are constant in training.
++  Constant training features carry no information, so a tree model cannot split on them
++  and its scores do not depend on these three inputs at serving time. Neighbourhood was
++  not used as a provider proxy: it is a clinic area with hundreds of bookings a day, so
++  its counts would not match the per-provider scale the live service computes.
++  * Cancellations do not exist in the CSV, so prior_cancellations is always 0.
++
++Rows dropped: AppointmentDay before the booking date (negative lead time, 5 rows in the
++2016 file) because such a booking cannot exist at prediction time.
++
++Split: GroupShuffleSplit on PatientId, seed 42 -> 60% train / 20% validation / 20% test
++patients. No patient appears in two splits.
+ """
+ 
+ from __future__ import annotations
+ 
++import hashlib
+ import sys
++from collections import defaultdict
++from pathlib import Path
++
++import numpy as np
++import pandas as pd
++from sklearn.model_selection import GroupShuffleSplit
+ 
+ from config.settings import REPO_ROOT
++from data_access.repositories import NO_SHOW, Appointment
++from risk_service.features import FeatureVector, compute_features
+ 
+ RAW_CSV = REPO_ROOT / "data" / "KaggleV2-May-2016.csv"
+ OUT_CSV = REPO_ROOT / "data" / "features.csv"
++SEED = 42
++TEST_FRACTION = 0.20
++VAL_FRACTION_OF_REST = 0.25  # 0.25 * 0.80 = 0.20 of all patients
++ARRIVED = "@"
++DEFAULT_START_TIME = "00:00"  # Kaggle AppointmentDay has no time of day (I2)
++PROVIDER_PLACEHOLDER = "UNKNOWN"  # Kaggle has no provider id (I2)
++DEFAULT_PROVIDER_APPTS_SAME_DAY = 1
++REQUIRED_COLUMNS = ["PatientId", "AppointmentID", "ScheduledDay", "AppointmentDay", "No-show"]
++# Fixed salt: patient_key only needs to be stable for grouping, not secret. It is kept in
++# the gitignored features.csv and never copied into committed evaluation files.
++_KEY_SALT = "cse325-a4"
++
++
++def patient_key(patient_id: object) -> str:
++    raw = f"{_KEY_SALT}:{int(float(patient_id))}".encode()
++    return hashlib.sha256(raw).hexdigest()[:16]
++
++
++def load_raw(path: Path = RAW_CSV) -> pd.DataFrame:
++    df = pd.read_csv(path)
++    missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
++    if missing:
++        raise ValueError(f"{path} is missing columns {missing}")
++    df = df.reset_index(names="source_row")
++    df["scheduled_ts"] = pd.to_datetime(df["ScheduledDay"], utc=True)
++    df["event_date"] = pd.to_datetime(df["AppointmentDay"], utc=True).dt.date
++    df["booked_date"] = df["scheduled_ts"].dt.date
++    df["no_show"] = (df["No-show"].str.strip().str.lower() == "yes").astype(int)
++    return df
++
++
++def drop_invalid(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
++    bad = df["event_date"] < df["booked_date"]
++    return df.loc[~bad].copy(), int(bad.sum())
++
++
++def history_for(recs: list[dict], i: int) -> list[int]:
++    """Indexes of the patient's appointments whose outcome was known when row i was booked."""
++    booked = recs[i]["booked_date"]
++    return [j for j, o in enumerate(recs) if j != i and o["event_date"] < booked]
++
++
++def build_features(df: pd.DataFrame) -> pd.DataFrame:
++    """Compute the 14 features for every row with prediction-time-only information."""
++    rows: list[dict] = []
++    for pid, group in df.groupby("PatientId", sort=False):
++        recs = group.to_dict("records")
++        appts = [
++            Appointment(
++                pc_eid=int(r["AppointmentID"]),
++                pc_pid=str(pid),
++                pc_aid=PROVIDER_PLACEHOLDER,
++                pc_eventDate=r["event_date"].isoformat(),
++                pc_startTime=DEFAULT_START_TIME,
++                pc_time=r["booked_date"].isoformat(),
++                pc_apptstatus=NO_SHOW if r["no_show"] == 1 else ARRIVED,
++            )
++            for r in recs
++        ]
++        same_day: dict[object, list[int]] = defaultdict(list)
++        for i, r in enumerate(recs):
++            same_day[r["event_date"]].append(i)
++        key = patient_key(pid)
++        for i, r in enumerate(recs):
++            # same-day count = bookings already made at this moment (incl. this one)
++            n_same_day = sum(
++                1 for j in same_day[r["event_date"]] if recs[j]["scheduled_ts"] <= r["scheduled_ts"]
++            )
++            fv = compute_features(
++                appts[i],
++                patient_history=[appts[j] for j in history_for(recs, i)],
++                provider_history=[],
++                provider_appts_same_day=DEFAULT_PROVIDER_APPTS_SAME_DAY,
++                patient_appts_same_day=n_same_day,
++            )
++            row = {"source_row": int(r["source_row"]), "patient_key": key}
++            row.update(zip(FeatureVector.names(), fv.as_list(), strict=True))
++            row["no_show"] = int(r["no_show"])
++            rows.append(row)
++    return pd.DataFrame(rows).sort_values("source_row").reset_index(drop=True)
++
++
++def assign_split(features: pd.DataFrame, seed: int = SEED) -> pd.DataFrame:
++    groups = features["patient_key"].to_numpy()
++    idx = np.arange(len(features))
++    outer = GroupShuffleSplit(n_splits=1, test_size=TEST_FRACTION, random_state=seed)
++    rest_idx, test_idx = next(outer.split(idx, groups=groups))
++    inner = GroupShuffleSplit(n_splits=1, test_size=VAL_FRACTION_OF_REST, random_state=seed)
++    tr, va = next(inner.split(rest_idx, groups=groups[rest_idx]))
++    split = np.empty(len(features), dtype=object)
++    split[rest_idx[tr]] = "train"
++    split[rest_idx[va]] = "val"
++    split[test_idx] = "test"
++    features = features.copy()
++    features.insert(2, "split", split)
++    return features
++
++
++def check_split(features: pd.DataFrame) -> None:
++    per_patient = features.groupby("patient_key")["split"].nunique()
++    if (per_patient > 1).any():
++        raise AssertionError("a patient appears in more than one split")
+ 
+ 
+ def main() -> int:
+     if not RAW_CSV.exists():
+-        print(f"missing {RAW_CSV}; download the Kaggle CSV into data/", file=sys.stderr)
++        print(
++            f"missing {RAW_CSV}\nDownload 'KaggleV2-May-2016.csv' from "
++            "https://www.kaggle.com/datasets/joniarroba/noshowappointments and place it "
++            "at that path. No data is generated without it.",
++            file=sys.stderr,
++        )
+         return 1
+-    print("prepare_data.py is a placeholder - not implemented yet", file=sys.stderr)
+-    return 2
++    raw = load_raw()
++    valid, dropped = drop_invalid(raw)
++    features = assign_split(build_features(valid))
++    check_split(features)
++    OUT_CSV.parent.mkdir(parents=True, exist_ok=True)
++    features.to_csv(OUT_CSV, index=False)
++    counts = features.groupby("split")["no_show"].agg(["count", "sum", "mean"])
++    print(f"read {len(raw)} rows, dropped {dropped} with appointment before booking date")
++    print(f"wrote {len(features)} rows to {OUT_CSV}")
++    print(f"patients: {features['patient_key'].nunique()}")
++    print(counts.to_string())
++    return 0
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/training/train.py b/training/train.py
+index 9afeec2..962f66b 100644
+--- a/training/train.py
++++ b/training/train.py
+@@ -1,24 +1,102 @@
+-"""PLACEHOLDER (Member 1 - Raheel): train models and save artifacts to MODEL_DIR.
+-
+-Plan:
+-  - logreg: Pipeline(StandardScaler(), LogisticRegression(max_iter=1000)) -> logreg.joblib
+-  - gbm:    CalibratedClassifierCV(HistGradientBoostingClassifier(random_state=42),
+-                                   method="sigmoid", cv=5) -> gbm.joblib
+-  - Each artifact is a dict {"model": fitted_estimator, "version": "<type>-<date>-<hash>"}
+-    so risk_service/models/*.py can load it.
+-  - Split by PatientId (grouped) so one patient's appointments are not in train and test.
++"""Train and calibrate the V2 no-show model (Assignment 4).
++
++Input:  data/features.csv from training/prepare_data.py (split column already assigned
++        by the PatientId-grouped seed-42 split).
++Output: MODEL_DIR/gbm.joblib = {"model": fitted estimator, "version": str, "features": [...],
++        "trained_on": {...}} so risk_service/models/gbm.py can load it unchanged.
++
++Only the train and validation patients are used:
++  1. HistGradientBoostingClassifier(random_state=42) is fitted on the train split.
++  2. Sigmoid (Platt) calibration is fitted on the validation split with the boosted model
++     frozen (CalibratedClassifierCV(FrozenEstimator(...), method="sigmoid")).
++The test split is not read here. Hyperparameters are the library defaults except
++early_stopping=False (so the number of boosting rounds does not depend on an internal
++random hold-out); they were not tuned on any split.
+ """
+ 
+ from __future__ import annotations
+ 
++import hashlib
++import json
+ import sys
++from pathlib import Path
++
++import joblib
++import numpy as np
++import pandas as pd
++import sklearn
++from sklearn.calibration import CalibratedClassifierCV
++from sklearn.ensemble import HistGradientBoostingClassifier
++from sklearn.frozen import FrozenEstimator
++
++from config.settings import REPO_ROOT, get_settings
++from risk_service.features import FeatureVector
++from risk_service.models.gbm import ARTIFACT_NAME
+ 
+ SEED = 42
++FEATURES_CSV = REPO_ROOT / "data" / "features.csv"
++LABEL = "no_show"
++HGB_PARAMS = {"random_state": SEED, "early_stopping": False, "max_iter": 100}
++
++
++def load_split(path: Path, split: str) -> tuple[np.ndarray, np.ndarray]:
++    df = pd.read_csv(path)
++    part = df[df["split"] == split]
++    return part[FeatureVector.names()].to_numpy(dtype=float), part[LABEL].to_numpy(dtype=int)
++
++
++def data_fingerprint(path: Path) -> str:
++    return hashlib.sha256(path.read_bytes()).hexdigest()
++
++
++def train(features_csv: Path = FEATURES_CSV):
++    x_train, y_train = load_split(features_csv, "train")
++    x_val, y_val = load_split(features_csv, "val")
++    base = HistGradientBoostingClassifier(**HGB_PARAMS).fit(x_train, y_train)
++    calibrated = CalibratedClassifierCV(FrozenEstimator(base), method="sigmoid")
++    calibrated.fit(x_val, y_val)
++    info = {
++        "train_rows": int(len(y_train)),
++        "train_noshow_rate": float(y_train.mean()),
++        "val_rows": int(len(y_val)),
++        "val_noshow_rate": float(y_val.mean()),
++    }
++    return calibrated, info
++
++
++def make_version(fingerprint: str) -> str:
++    params = json.dumps(HGB_PARAMS, sort_keys=True)
++    digest = hashlib.sha256(f"{fingerprint}:{params}:{sklearn.__version__}".encode()).hexdigest()
++    return f"gbm-a4-{digest[:10]}"
+ 
+ 
+ def main() -> int:
+-    print("train.py is a placeholder - not implemented yet", file=sys.stderr)
+-    return 2
++    if not FEATURES_CSV.exists():
++        print(f"missing {FEATURES_CSV}; run python -m training.prepare_data first", file=sys.stderr)
++        return 1
++    model, info = train(FEATURES_CSV)
++    fingerprint = data_fingerprint(FEATURES_CSV)
++    version = make_version(fingerprint)
++    out_dir = Path(get_settings().model_dir)
++    out_dir.mkdir(parents=True, exist_ok=True)
++    out = out_dir / ARTIFACT_NAME
++    bundle = {
++        "model": model,
++        "version": version,
++        "features": FeatureVector.names(),
++        "trained_on": {
++            **info,
++            "features_sha256": fingerprint,
++            "params": HGB_PARAMS,
++            "calibration": "sigmoid on validation split (FrozenEstimator)",
++            "sklearn": sklearn.__version__,
++            "seed": SEED,
++        },
++    }
++    joblib.dump(bundle, out)
++    print(f"saved {out} version={version}")
++    print(json.dumps(bundle["trained_on"], indent=2))
++    return 0
+ 
+ 
+ if __name__ == "__main__":

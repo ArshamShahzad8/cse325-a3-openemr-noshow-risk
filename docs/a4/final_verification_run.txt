@@ -1,0 +1,10 @@
+# Final verification run on the complete A4 tree (the commit was then amended only to add this log and reword its message, so its id differs from the one tested), 2026-12-20T15:29:42Z
+# python 3.13.18; commands: ruff check . ; ruff format --check . ; python -m pytest -q -rs -p no:cacheprovider ; python eval/a4_verify_results.py
+All checks passed!
+62 files already formatted
+=========================== short test summary info ============================
+SKIPPED [1] tests/testcases/test_group_h_not_run.py:28: Not run - no UI in this repository (A3 UI commit d558ab1 was never pushed)
+SKIPPED [1] tests/testcases/test_group_h_not_run.py:33: Not run - no UI in this repository (A3 UI commit d558ab1 was never pushed)
+SKIPPED [1] tests/testcases/test_group_h_not_run.py:38: Not run - no UI in this repository (A3 UI commit d558ab1 was never pushed)
+125 passed, 3 skipped, 2 warnings in 17.69s
+ALL CHECKS PASSED

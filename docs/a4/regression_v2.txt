@@ -1,0 +1,190 @@
+# V2 regression run: committed A4 tree (a4-final code, A3 suite with the documented A4 updates to TC-10, TC-33 and TC-38/39, plus new group I TC-40..44 and tests/unit/test_activation_gate.py), trained data/models/gbm.joblib present, 2026-12-20T15:28:52Z
+# python 3.13.18, Linux 6.18.44-fc-v3140
+# command: python -m pytest -v -rs -p no:cacheprovider --cov=scheduler --cov=risk_service --cov=data_access --cov-report=term
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-8.3.4, pluggy-1.7.0 -- /tmp/repo/../venv/bin/python
+rootdir: /tmp/repo
+configfile: pyproject.toml
+testpaths: tests
+plugins: cov-6.0.0, anyio-4.16.0
+collecting ... collected 128 items
+
+tests/integration/test_booking_flow.py::test_booking_is_saved_and_scored_or_falls_back[model0-AI-HIGH] PASSED [  0%]
+tests/integration/test_booking_flow.py::test_booking_is_saved_and_scored_or_falls_back[model1-RULE-LOW] PASSED [  1%]
+tests/integration/test_booking_flow.py::test_booking_is_saved_and_scored_or_falls_back[model2-RULE-LOW] PASSED [  2%]
+tests/integration/test_reminder_list.py::test_rq03_reminder_list_exact_order PASSED [  3%]
+tests/integration/test_retention.py::test_rq10_retention_deletes_only_rows_older_than_24_months PASSED [  3%]
+tests/integration/test_retention.py::test_rq10_cutoff_is_24_calendar_months PASSED [  4%]
+tests/testcases/test_group_a_validation.py::test_tc01_valid_booking_accepted_and_stored PASSED [  5%]
+tests/testcases/test_group_a_validation.py::test_tc02_missing_required_field_rejected[pc_pid] PASSED [  6%]
+tests/testcases/test_group_a_validation.py::test_tc02_missing_required_field_rejected[pc_aid] PASSED [  7%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_eventDate-2026-02-30] PASSED [  7%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_eventDate-04/05/2026] PASSED [  8%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_startTime-25:00] PASSED [  9%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_startTime-9am] PASSED [ 10%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_time-yesterday] PASSED [ 10%]
+tests/testcases/test_group_a_validation.py::test_tc03_invalid_format_rejected[pc_eventDate-2026-04-01] PASSED [ 11%]
+tests/testcases/test_group_a_validation.py::test_tc04_double_booking_rejected PASSED [ 12%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload0] PASSED [ 13%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload1] PASSED [ 14%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload2] PASSED [ 14%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload3] PASSED [ 15%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload4] PASSED [ 16%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload5] PASSED [ 17%]
+tests/testcases/test_group_a_validation.py::test_tc05_score_api_rejects_invalid_eid[payload6] PASSED [ 17%]
+tests/testcases/test_group_a_validation.py::test_tc05b_score_api_unknown_eid_is_404 PASSED [ 18%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.0-LOW-STANDARD] PASSED [ 19%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.199-LOW-STANDARD] PASSED [ 20%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.2-MEDIUM-STANDARD] PASSED [ 21%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.449-MEDIUM-STANDARD] PASSED [ 21%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[0.45-HIGH-PRIORITY] PASSED [ 22%]
+tests/testcases/test_group_b_business_rules.py::test_tc06_band_and_reminder_priority_from_score[1.0-HIGH-PRIORITY] PASSED [ 23%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[0-0-LOW] PASSED [ 24%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[0-14-LOW] PASSED [ 25%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[0-15-HIGH] PASSED [ 25%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[1-0-HIGH] PASSED [ 26%]
+tests/testcases/test_group_b_business_rules.py::test_tc06b_fallback_rule[3-30-HIGH] PASSED [ 27%]
+tests/testcases/test_group_b_business_rules.py::test_tc07_rule_breaking_output_blocked PASSED [ 28%]
+tests/testcases/test_group_b_business_rules.py::test_tc08_ai_flag_off_uses_rule_without_calling_ai PASSED [ 28%]
+tests/testcases/test_group_c_adapter.py::test_tc09_result_has_required_fields PASSED [ 29%]
+tests/testcases/test_group_c_adapter.py::test_tc10_provider_swap_via_active_model_only PASSED [ 30%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[not-json] PASSED [ 31%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[list] PASSED [ 32%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[no-score] PASSED [ 32%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[score-not-number] PASSED [ 33%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[no-latency] PASSED [ 34%]
+tests/testcases/test_group_c_adapter.py::test_tc11_malformed_response_returns_none[http-500] PASSED [ 35%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.15] PASSED [ 35%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.2] PASSED [ 36%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.25] PASSED [ 37%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.4] PASSED [ 38%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.45] PASSED [ 39%]
+tests/testcases/test_group_c_adapter.py::test_tc12_score_within_005_of_threshold_goes_to_review[0.5] PASSED [ 39%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.0] PASSED [ 40%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.14] PASSED [ 41%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.3] PASSED [ 42%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[0.51] PASSED [ 42%]
+tests/testcases/test_group_c_adapter.py::test_tc13_score_outside_review_zone_is_accepted[1.0] PASSED [ 43%]
+tests/testcases/test_group_c_adapter.py::test_tc14_timeout_300ms PASSED  [ 44%]
+tests/testcases/test_group_d_integration.py::test_tc15_booking_saved_before_scoring PASSED [ 45%]
+tests/testcases/test_group_d_integration.py::test_tc16_stored_metadata PASSED [ 46%]
+tests/testcases/test_group_d_integration.py::test_tc17_safe_logs PASSED  [ 46%]
+tests/testcases/test_group_d_integration.py::test_tc18_review_decision_saved PASSED [ 47%]
+tests/testcases/test_group_d_integration.py::test_tc19_existing_rows_unchanged PASSED [ 48%]
+tests/testcases/test_group_e_failure_injection.py::test_tc20_service_down_falls_back_and_booking_saved PASSED [ 49%]
+tests/testcases/test_group_e_failure_injection.py::test_tc21_slow_service_falls_back_within_timeout PASSED [ 50%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[no-start-time] PASSED [ 50%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-pc_time] PASSED [ 51%]
+tests/testcases/test_group_e_failure_injection.py::test_tc22_partial_input_bypassing_first_check_is_rejected[bad-event-date] PASSED [ 52%]
+tests/testcases/test_group_e_failure_injection.py::test_tc23_rule_violating_output_blocked PASSED [ 53%]
+tests/testcases/test_group_e_failure_injection.py::test_tc24_sensitive_field_rejected_and_not_logged PASSED [ 53%]
+tests/testcases/test_group_e_failure_injection.py::test_tc25_wrong_api_key_rejected PASSED [ 54%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc26_ten_repeated_runs_identical PASSED [ 55%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc27_small_input_change_changes_only_related_feature PASSED [ 56%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[lead-0] PASSED [ 57%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[lead-730] PASSED [ 57%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[lead-731] PASSED [ 58%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[00:00] PASSED [ 59%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28_boundary_inputs[23:59] PASSED [ 60%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc28b_many_prior_noshows PASSED [ 60%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc29_score_exactly_on_threshold[0.2-MEDIUM] PASSED [ 61%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc29_score_exactly_on_threshold[0.45-HIGH] PASSED [ 62%]
+tests/testcases/test_group_f_ai_behaviour.py::test_tc30_patient_with_no_history PASSED [ 63%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc31_latency_p95_of_100_requests PASSED [ 64%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc32_twenty_concurrent_requests PASSED [ 64%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc33_secret_scan_repo_and_history PASSED [ 65%]
+tests/testcases/test_group_g_nonfunctional.py::test_tc34_access_control_on_review_and_admin PASSED [ 66%]
+tests/testcases/test_group_h_not_run.py::test_tc35_ui SKIPPED (Not r...) [ 67%]
+tests/testcases/test_group_h_not_run.py::test_tc36_ui SKIPPED (Not r...) [ 67%]
+tests/testcases/test_group_h_not_run.py::test_tc37_ui SKIPPED (Not r...) [ 68%]
+tests/testcases/test_group_h_not_run.py::test_tc38_model_evaluation PASSED [ 69%]
+tests/testcases/test_group_h_not_run.py::test_tc39_model_evaluation PASSED [ 70%]
+tests/testcases/test_group_i_a4_model.py::test_tc40_trained_model_boundary_values PASSED [ 71%]
+tests/testcases/test_group_i_a4_model.py::test_tc40b_boundary_through_service_with_gate PASSED [ 71%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[nan] PASSED [ 72%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[inf] PASSED [ 73%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[neg-lead] PASSED [ 74%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[weekday-7] PASSED [ 75%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[month-0] PASSED [ 75%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[rate-1.5] PASSED [ 76%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[noshows>appts] PASSED [ 77%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[dsl-2] PASSED [ 78%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[above-1] PASSED [ 78%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[nan] PASSED [ 79%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[wrong-shape] PASSED [ 80%]
+tests/testcases/test_group_i_a4_model.py::test_tc42b_out_of_range_output_falls_back_and_is_reviewed PASSED [ 81%]
+tests/testcases/test_group_i_a4_model.py::test_tc43_slow_trained_model_times_out_to_rule PASSED [ 82%]
+tests/testcases/test_group_i_a4_model.py::test_tc43b_rejected_or_broken_model_falls_back PASSED [ 82%]
+tests/testcases/test_group_i_a4_model.py::test_tc44_leakage_rules_in_prepare_data PASSED [ 83%]
+tests/testcases/test_group_i_a4_model.py::test_tc44b_grouped_split_and_test_cases_held_out PASSED [ 84%]
+tests/testcases/test_group_i_a4_model.py::test_tc44c_training_and_evaluation_reproducible PASSED [ 85%]
+tests/unit/test_activation_gate.py::test_rq08_gate_thresholds[roc] PASSED [ 85%]
+tests/unit/test_activation_gate.py::test_rq08_gate_thresholds[pr] PASSED [ 86%]
+tests/unit/test_activation_gate.py::test_rq08_gate_thresholds[brier] PASSED [ 87%]
+tests/unit/test_activation_gate.py::test_rq08_gate_thresholds[samples] PASSED [ 88%]
+tests/unit/test_activation_gate.py::test_rq08_gate_thresholds[not-number] PASSED [ 89%]
+tests/unit/test_activation_gate.py::test_rq08_gate_thresholds[exact-limits] PASSED [ 89%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.0-LOW-False] PASSED [ 90%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.14-LOW-False] PASSED [ 91%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.15-LOW-True] PASSED [ 92%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.2-MEDIUM-True] PASSED [ 92%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.3-MEDIUM-False] PASSED [ 93%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.4-MEDIUM-True] PASSED [ 94%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.45-HIGH-True] PASSED [ 95%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.5-HIGH-True] PASSED [ 96%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[0.51-HIGH-False] PASSED [ 96%]
+tests/unit/test_policy_engine.py::test_band_and_review_boundaries[1.0-HIGH-False] PASSED [ 97%]
+tests/unit/test_policy_engine.py::test_fallback_and_overbooking_rules PASSED [ 98%]
+tests/unit/test_policy_engine.py::test_rule_high_counts_for_reminders_but_not_overbooking PASSED [ 99%]
+tests/unit/test_privacy_filter.py::test_only_eid_is_sent_and_masking_is_logged_without_values PASSED [100%]
+
+=============================== warnings summary ===============================
+../venv/lib/python3.13/site-packages/starlette/testclient.py:40
+  /tmp/venv/lib/python3.13/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/testcases/test_group_c_adapter.py::test_tc10_provider_swap_via_active_model_only
+  /tmp/venv/lib/python3.13/site-packages/sklearn/linear_model/_logistic.py:451: OptimizeWarning: Unknown solver options: iprint
+    opt_res = optimize.minimize(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+
+---------- coverage: platform linux, python 3.13.18-final-0 ----------
+Name                              Stmts   Miss  Cover
+-----------------------------------------------------
+data_access/__init__.py               0      0   100%
+data_access/db.py                    29      0   100%
+data_access/repositories.py         101      3    97%
+risk_service/__init__.py              0      0   100%
+risk_service/activation_gate.py      68      3    96%
+risk_service/app.py                 121      2    98%
+risk_service/features.py             57      0   100%
+risk_service/models/__init__.py       0      0   100%
+risk_service/models/base.py           8      0   100%
+risk_service/models/gbm.py           28      3    89%
+risk_service/models/logreg.py        19      1    95%
+risk_service/models/mock.py          17      0   100%
+risk_service/registry.py             23      1    96%
+risk_service/server.py               31      1    97%
+risk_service/validator.py            29      1    97%
+scheduler/__init__.py                 0      0   100%
+scheduler/access.py                  15      0   100%
+scheduler/admin_service.py           23      1    96%
+scheduler/booking_service.py         64      1    98%
+scheduler/fallback_rule.py            6      0   100%
+scheduler/policy_engine.py           42      0   100%
+scheduler/privacy_filter.py          18      0   100%
+scheduler/reminder_list.py            7      0   100%
+scheduler/retention.py               30      2    93%
+scheduler/review_service.py          20      2    90%
+scheduler/risk_client.py             82      4    95%
+scheduler/workflow.py                74      3    96%
+-----------------------------------------------------
+TOTAL                               912     28    97%
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/testcases/test_group_h_not_run.py:28: Not run - no UI in this repository (A3 UI commit d558ab1 was never pushed)
+SKIPPED [1] tests/testcases/test_group_h_not_run.py:33: Not run - no UI in this repository (A3 UI commit d558ab1 was never pushed)
+SKIPPED [1] tests/testcases/test_group_h_not_run.py:38: Not run - no UI in this repository (A3 UI commit d558ab1 was never pushed)
+================= 125 passed, 3 skipped, 2 warnings in 18.39s ==================
+# exit code: 0

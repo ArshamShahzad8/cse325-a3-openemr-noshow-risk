@@ -43,6 +43,8 @@ class Settings:
     mock_fail: bool
     ai_enabled: bool = True  # feature flag: False -> never call the AI, rule decides
     risk_api_key: str = ""  # shared secret for /score; empty = auth OFF (local dev only)
+    eval_dir: str = str(REPO_ROOT / "eval" / "results")  # RQ-08 evaluation manifests (A4)
+    allow_mock_model: bool = True  # RQ-08: mock exempt from the gate (set false in production)
 
 
 def _flag(name: str, default: str) -> bool:
@@ -64,6 +66,8 @@ def get_settings() -> Settings:
         mock_fail=_flag("MOCK_FAIL", "false"),
         ai_enabled=_flag("AI_ENABLED", "true"),
         risk_api_key=_env("RISK_API_KEY", ""),
+        eval_dir=_env("EVAL_DIR", str(REPO_ROOT / "eval" / "results")),
+        allow_mock_model=_flag("ALLOW_MOCK_MODEL", "true"),
     )
 
 

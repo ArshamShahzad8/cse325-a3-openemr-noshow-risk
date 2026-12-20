@@ -22,9 +22,10 @@ from config.json_logger import log_event, safe_field_name
 from config.settings import Settings, get_settings, load_policy_thresholds
 from data_access.db import connect, init_db
 from data_access.repositories import AdminIncidentRepository, ModelVersionRepository
+from risk_service.activation_gate import ActivationGateError
 from risk_service.features import AppointmentNotFoundError, FeatureBuilder
 from risk_service.models.base import RiskModel
-from risk_service.registry import load_model
+from risk_service.registry import load_model_with_gate
 from risk_service.validator import (
     InputValidationError,
     OutputValidationError,
@@ -51,14 +52,36 @@ class ScoreResponse(BaseModel):
 
 def create_app(settings: Settings | None = None, model: RiskModel | None = None) -> FastAPI:
     settings = settings or get_settings()
-    model = model or load_model(settings)
+    # An injected model (tests, demo) is the caller's explicit choice and is not gated.
+    # A model loaded from configuration must pass the RQ-08 activation gate (A4 repair).
+    gate = None
+    if model is None:
+        model, gate = load_model_with_gate(settings)
     app = FastAPI(title="OpenEMR No-Show Risk Service", version="0.1.0")
     app.state.settings = settings
     app.state.model = model
+    app.state.gate = gate
+    activated = gate is None or gate.allowed
 
     with connect(settings.db_path) as conn:
         init_db(conn)
-        ModelVersionRepository(conn).set_active(model.version, settings.active_model)
+        repo = ModelVersionRepository(conn)
+        artifact = getattr(model, "artifact_path", None)
+        artifact_str = str(artifact) if artifact is not None else None
+        if activated:
+            repo.set_active(model.version, settings.active_model, artifact_str)
+        else:
+            repo.record_rejected(
+                model.version, settings.active_model, artifact_str, gate.metrics_path
+            )
+    if not activated:
+        log_event(
+            settings.log_dir,
+            "risk_service.jsonl",
+            event="activation_gate_blocked",
+            model_version=model.version,
+            error_type="ActivationGateError",
+        )
 
     @app.middleware("http")
     async def require_api_key(request: Request, call_next):
@@ -123,6 +146,8 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
                     raise InputValidationError("stored appointment data is malformed") from exc
                 features = validate_features(raw_features)
                 thresholds = load_policy_thresholds(conn)
+            if not activated:
+                raise ActivationGateError("model rejected by the RQ-08 activation gate")
             value = validate_score(m.predict(features))
         except InputValidationError as exc:
             _log_error(settings, request_id, body.eid, m.version, exc)
@@ -130,6 +155,12 @@ def create_app(settings: Settings | None = None, model: RiskModel | None = None)
         except AppointmentNotFoundError as exc:
             _log_error(settings, request_id, body.eid, m.version, exc)
             raise HTTPException(status_code=404, detail="appointment not found") from exc
+        except ActivationGateError as exc:  # RQ-08: model not activated -> caller uses rule
+            _log_error(settings, request_id, body.eid, m.version, exc)
+            raise HTTPException(
+                status_code=503,
+                detail={"error": "model_not_activated", "message": "model not activated"},
+            ) from exc
         except OutputValidationError as exc:  # model answered, but out of contract
             _log_error(settings, request_id, body.eid, m.version, exc)
             raise HTTPException(

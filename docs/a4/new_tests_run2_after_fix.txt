@@ -1,0 +1,36 @@
+# New tests TC-40..44, retest after fix A4-D1 (risk_service/models/gbm.py), 2026-12-20T15:19:23Z
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-8.3.4, pluggy-1.7.0 -- /tmp/repo/../venv/bin/python
+rootdir: /tmp/repo
+configfile: pyproject.toml
+plugins: cov-6.0.0, anyio-4.16.0
+collecting ... collected 19 items
+
+tests/testcases/test_group_i_a4_model.py::test_tc40_trained_model_boundary_values PASSED [  5%]
+tests/testcases/test_group_i_a4_model.py::test_tc40b_boundary_through_service_with_gate PASSED [ 10%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[nan] PASSED [ 15%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[inf] PASSED [ 21%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[neg-lead] PASSED [ 26%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[weekday-7] PASSED [ 31%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[month-0] PASSED [ 36%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[rate-1.5] PASSED [ 42%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[noshows>appts] PASSED [ 47%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[dsl-2] PASSED [ 52%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[above-1] PASSED [ 57%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[nan] PASSED [ 63%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[wrong-shape] PASSED [ 68%]
+tests/testcases/test_group_i_a4_model.py::test_tc42b_out_of_range_output_falls_back_and_is_reviewed PASSED [ 73%]
+tests/testcases/test_group_i_a4_model.py::test_tc43_slow_trained_model_times_out_to_rule PASSED [ 78%]
+tests/testcases/test_group_i_a4_model.py::test_tc43b_rejected_or_broken_model_falls_back PASSED [ 84%]
+tests/testcases/test_group_i_a4_model.py::test_tc44_leakage_rules_in_prepare_data PASSED [ 89%]
+tests/testcases/test_group_i_a4_model.py::test_tc44b_grouped_split_and_test_cases_held_out PASSED [ 94%]
+tests/testcases/test_group_i_a4_model.py::test_tc44c_training_and_evaluation_reproducible PASSED [100%]
+
+=============================== warnings summary ===============================
+../venv/lib/python3.13/site-packages/starlette/testclient.py:40
+  /tmp/venv/lib/python3.13/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 19 passed, 1 warning in 3.72s =========================
+# exit code: 0

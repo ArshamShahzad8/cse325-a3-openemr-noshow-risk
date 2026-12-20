@@ -142,7 +142,16 @@ def test_tc33_secret_scan_repo_and_history():
 
     ever_tracked = set(_git("log", "--all", "--name-only", "--pretty=format:").split())
     assert ".env" not in ever_tracked
-    assert not [f for f in ever_tracked if f.endswith((".joblib", ".csv", ".db"))]
+    # A4 change (docs/a4/regression_summary.csv): Assignment 4 must submit its de-identified
+    # evaluation CSVs. Only these exact files are allowed; data/ CSVs (the Kaggle file and
+    # features.csv), every other CSV, model artifacts and databases are still refused.
+    a4_evaluation_csvs = {
+        "eval/a4_test_cases.csv",
+        "eval/a4_results.csv",
+        "docs/a4/regression_summary.csv",
+    }
+    tracked_data = [f for f in ever_tracked if f.endswith((".joblib", ".csv", ".db"))]
+    assert not [f for f in tracked_data if f not in a4_evaluation_csvs]
     for line in Path(REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
             assert line.strip().endswith("="), f".env.example has a value: {line.split('=')[0]}"

@@ -1,6 +1,23 @@
 # PROJECT_STATUS — OpenEMR No-Show Risk Assistant
 
-_Last updated: 2026-12-11 (task 5: fixes for I9, I10 and invalid AI output; RQ-03 reminder list; RQ-10 retention). Update this file at the end of every task and commit it._
+_Last updated: 2026-12-20 (Assignment 4: Kaggle training, RQ-08 gate repair, V0/V1/V2 evaluation). Update this file at the end of every task and commit it._
+
+## Assignment 4 summary (2026-12-20)
+
+* `a3-final` = `755483f` (last A3 commit in the shared repository). The A3 report's commit
+  `d558ab1` (RQ-04 explainer, RQ-08 gate, web UI, retention scheduler) was never pushed and
+  is **not** in this repository; its UI/explainer/scheduler were not rebuilt.
+* A4 work (with Claude Code, model Claude Opus 5.5): `training/prepare_data.py`,
+  `training/train.py`, `eval/evaluate.py` implemented; RQ-08 activation gate added as a
+  documented repair (`risk_service/activation_gate.py`); V2 = `gbm-a4-f1763c3919`
+  (gate PASSED: ROC-AUC 0.7173, PR-AUC 0.3306, Brier 0.1443 on 22,151 test rows).
+* 30 new cases, 210 result rows: V0, V1 and V2 all 15/30 (50 %); V2 never reaches HIGH,
+  so no-show recall is 0 %. V2 fails acceptance criteria AC-1..AC-3, passes AC-4/AC-5.
+  Decision: hybrid kept; V2 not activated (`AI_ENABLED=false` in production).
+* Tests: V1 98 passed / 5 skipped; V2 125 passed / 3 skipped (TC-10 changed by the gate,
+  TC-33 allowlists the 3 A4 evaluation CSVs, TC-38/39 unblocked, TC-40..44 added, 1 defect
+  A4-D1 found and fixed). See `docs/a4/regression_report.md`.
+* Evidence: `docs/a4/` (start with `evaluation_summary.md` and `decision.md`).
 
 ## 1. Project summary
 
@@ -92,11 +109,13 @@ API key. Review decisions and policy changes are role-checked.
 
 | # | Found | Description | Status |
 |---|---|---|---|
+| A4-GAP | 2026-12-20, A4 step 1 | The A3 report describes commit `d558ab1` (RQ-04 explainer, RQ-08 gate, web UI TC-35..37, retention scheduler; 113 passed / 2 skipped), but it was never pushed. `a3-final` was placed on `755483f`. | RQ-08 gate re-implemented in A4 from the A3 report's rules. UI, explainer and scheduler **not** rebuilt (outside the A4 module). Open if Raheel still has `d558ab1`. |
+| A4-D1 | 2026-12-20, TC-43 | A corrupt `gbm.joblib` made `GBMModel()` raise, so the risk service could not start. | Fixed in A4: adapter reports `gbm-unloadable`, gate rejects, `/score` 503 → rule. Retest TC-43 passed. Same weakness remains in the unused `logreg` adapter. |
 | D1 | 2026-12-11, while writing the policy engine | Float arithmetic: `0.20 - 0.15` evaluates to `0.05000000000000002`, so a score of exactly 0.15 failed the "within 0.05 of a threshold" review check when compared with `<=`. | Fixed: a 1e-9 tolerance in `scheduler/policy_engine.py`. Covered by `tests/unit/test_policy_engine.py` (case 0.15). |
 | I1 | 2026-12-11 | Python 3.11 is not installed on the development machine (`py -3.11` says no runtime). Everything was tested on Python 3.13.5. The pinned packages declare 3.11 support, but this has not been checked by running them on 3.11. | Open |
-| I2 | 2026-12-11 | The Kaggle CSV has no appointment time (AppointmentDay is always 00:00:00) and no provider id. `hour_of_day`, `provider_noshow_rate` and `provider_appts_same_day` cannot be built from it as they are. Options: use Neighbourhood as a provider proxy, or drop or constant-fill these features at training time. | Open. **Assigned to Member 1 (Raheel)**, who owns `risk_service/features.py` and `training/`. Member 2 does not edit `features.py`. |
+| I2 | 2026-12-11 (**A4: partially resolved**, constant defaults hour 0 / provider rate 0 / provider load 1, see `training/prepare_data.py`; the information gap remains, risk R3 in `docs/a4/decision.md`) | The Kaggle CSV has no appointment time (AppointmentDay is always 00:00:00) and no provider id. `hour_of_day`, `provider_noshow_rate` and `provider_appts_same_day` cannot be built from it as they are. Options: use Neighbourhood as a provider proxy, or drop or constant-fill these features at training time. | Open. **Assigned to Member 1 (Raheel)**, who owns `risk_service/features.py` and `training/`. Member 2 does not edit `features.py`. |
 | I3 | 2026-12-11 | Observed in the demo: with `--no-service` (nothing on port 9), the client waited until the 300 ms timeout (`round_trip_ms=318.444`) instead of failing fast. On Windows a refused localhost connection did not return early here. The behaviour is still correct (fallback used, booking unaffected). | Note only |
-| I4 | 2026-12-11 | `gbm` / `logreg` adapters are placeholders. With `ACTIVE_MODEL=gbm` the service returns 503 and every booking falls back to the rule. | Open until training is done |
+| I4 | 2026-12-11 (**A4: resolved for `gbm`**; `logreg` still untrained) | `gbm` / `logreg` adapters are placeholders. With `ACTIVE_MODEL=gbm` the service returns 503 and every booking falls back to the rule. | Open until training is done |
 | I6 | 2026-12-11 | There are no schema migrations. `init_db` uses `CREATE TABLE IF NOT EXISTS`, so a DB created before task 2 keeps the old columns. A local `data/openemr_sim.db` exists with the old `openemr_postcalendar_events` (no `pc_hometext`) and 0 rows. Booking into it would fail on the missing column. Fix: delete it (it is gitignored and is recreated). `demo.db` and the test DBs are recreated on every run. | **Closed 2026-12-11.** The stale `data/openemr_sim.db` was deleted and recreated with `python -m scripts.demo_run --db data/openemr_sim.db` (exit 0). `PRAGMA table_info` shows `pc_hometext` in `openemr_postcalendar_events` and `reminder_priority` in `noshow_risk_prediction`. The DB now holds the demo seed (5 events, 1 prediction). The lack of migrations is still a risk for future schema changes (next step 7). |
 | D2 | 2026-12-11, TC-08 | **No AI feature flag.** `Settings` had no `ai_enabled`, so there was no way to switch the AI off and run rule-only. Cause: the feature was never implemented. | Fixed in `fb0e979`: `AI_ENABLED` env flag; `BookingWorkflow(ai_enabled=False)` never calls the client and the rule decides. Retest: group B 13 passed; final run passed. |
 | D3 | 2026-12-11, TC-18 | **A review decision could not be saved.** `ai_review_log` rows were created, but no code could record a reviewer's decision (`ModuleNotFoundError: scheduler.access`). Cause: review workflow not implemented. | Fixed in `761e69c`: `scheduler/access.py` (roles, deny by default) and `scheduler/review_service.py` (CONFIRM/OVERRIDE_*, saves reviewer_id + reviewed_at; clinician/admin only). Retest: group D 5 passed. |
@@ -120,6 +139,9 @@ and evaluation are placeholders, and the mock model's score is a configured cons
 
 | Result | Value | Source |
 |---|---|---|
+| **A4 test-split evaluation** (22,151 appts, 12,460 patients) | V2 ROC-AUC 0.7173, PR-AUC 0.3306, Brier 0.1443, top-20 % recall 0.344; V0 rule single-point AUC 0.601, top-20 % recall 0.310 | `eval/results/a4_test_split_metrics.json` |
+| **A4 comparison, 30 cases** | V0 15/30; V1 15/30 ×3; V2 15/30 ×3; V2 p95 1.7661 ms; 100 % consistency | `eval/a4_results.csv`, `docs/a4/evaluation_summary.md` |
+| **A4 regression** | V1 (`a3-final`) 98 passed / 5 skipped; V2 125 passed / 3 skipped, coverage 97 % | `docs/a4/regression_v1.txt`, `docs/a4/regression_v2.txt` |
 | Failure-injection re-run (task 4) | demo `--no-service`: RULE HIGH, round trip 316.854 ms; `--mock-delay-ms 800`: RULE HIGH, 313.158 ms; `--mock-score 1.7`: RULE HIGH, `OutputValidationError`, 249.091 ms; default: AI MEDIUM, 57.084 ms. Group E pytest: 8 passed in 6.46s. `ai_review_log` rows in all scenarios: 0 | `docs/failure_injection.md` |
 | **Full run after task 5** (`docs/test_runs/run4_task5.txt`) | **98 passed, 5 skipped, 0 failed in 41.78s; coverage 96% (811 statements, 31 missed); ruff: all checks passed** | `docs/test_runs/run4_task5.txt` |
 | Failure-injection run 2 (task 5) | demo `--mock-delay-ms 800`: RULE HIGH, round trip 329.367 ms, service `late_discarded` at 804.659 ms; demo `--mock-score 1.7`: RULE HIGH, `needs_review=1`, `ai_output_invalid`, round trip 41.281 ms; group E pytest: 8 passed in 7.54s; TC-24: 1 OPEN admin incident | `docs/failure_injection.md` |

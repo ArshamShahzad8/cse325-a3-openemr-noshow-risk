@@ -1,0 +1,5 @@
+210 rows -> /tmp/repo/eval/a4_results.csv
+V0: run 1: 15/30; latency {'n_calls': 30, 'median': 0.0084, 'p95_nearest_rank': 0.0259, 'max': 0.1159}
+V1: run 1: 15/30, run 2: 15/30, run 3: 15/30; latency {'n_calls': 90, 'median': 0.0092, 'p95_nearest_rank': 0.0175, 'max': 0.0329}
+V2: run 1: 15/30, run 2: 15/30, run 3: 15/30; latency {'n_calls': 90, 'median': 1.3209, 'p95_nearest_rank': 1.7661, 'max': 2.4652}
+metrics -> /tmp/repo/eval/results/a4_comparison_metrics.json

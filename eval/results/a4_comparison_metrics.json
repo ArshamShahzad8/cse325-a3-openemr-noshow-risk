@@ -1,0 +1,487 @@
+{
+  "rows": 210,
+  "versions": {
+    "V0": {
+      "model_version": [
+        "rule-v0 (prior_noshows>=1 or lead_days>14)"
+      ],
+      "runs": {
+        "1": {
+          "pass": 15,
+          "n": 30,
+          "pct": 50.0,
+          "by_category": {
+            "common": {
+              "pass": 7,
+              "n": 15,
+              "pct": 46.67
+            },
+            "difficult": {
+              "pass": 3,
+              "n": 5,
+              "pct": 60.0
+            },
+            "rare": {
+              "pass": 5,
+              "n": 10,
+              "pct": 50.0
+            }
+          },
+          "classes": {
+            "NO_SHOW": {
+              "tp": 8,
+              "predicted": 16,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 53.33
+            },
+            "ATTENDED": {
+              "tp": 7,
+              "predicted": 14,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 46.67
+            }
+          },
+          "fallback_used": 0,
+          "bands": {
+            "LOW": 14,
+            "MEDIUM": 0,
+            "HIGH": 16
+          }
+        }
+      },
+      "latency_ms": {
+        "n_calls": 30,
+        "median": 0.0084,
+        "p95_nearest_rank": 0.0259,
+        "max": 0.1159
+      },
+      "consistency": {
+        "runs": 1,
+        "cases_same_pass_fail_all_runs": 30,
+        "n_cases": 30,
+        "pct": 100.0,
+        "cases_identical_score_all_runs": 30
+      },
+      "fallback_used_total": 0
+    },
+    "V1": {
+      "model_version": [
+        "mock-0.1"
+      ],
+      "runs": {
+        "1": {
+          "pass": 15,
+          "n": 30,
+          "pct": 50.0,
+          "by_category": {
+            "common": {
+              "pass": 8,
+              "n": 15,
+              "pct": 53.33
+            },
+            "difficult": {
+              "pass": 2,
+              "n": 5,
+              "pct": 40.0
+            },
+            "rare": {
+              "pass": 5,
+              "n": 10,
+              "pct": 50.0
+            }
+          },
+          "classes": {
+            "NO_SHOW": {
+              "tp": 0,
+              "predicted": 0,
+              "actual": 15,
+              "precision_pct": null,
+              "recall_pct": 0.0
+            },
+            "ATTENDED": {
+              "tp": 15,
+              "predicted": 30,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 100.0
+            }
+          },
+          "fallback_used": 0,
+          "bands": {
+            "LOW": 0,
+            "MEDIUM": 30,
+            "HIGH": 0
+          }
+        },
+        "2": {
+          "pass": 15,
+          "n": 30,
+          "pct": 50.0,
+          "by_category": {
+            "common": {
+              "pass": 8,
+              "n": 15,
+              "pct": 53.33
+            },
+            "difficult": {
+              "pass": 2,
+              "n": 5,
+              "pct": 40.0
+            },
+            "rare": {
+              "pass": 5,
+              "n": 10,
+              "pct": 50.0
+            }
+          },
+          "classes": {
+            "NO_SHOW": {
+              "tp": 0,
+              "predicted": 0,
+              "actual": 15,
+              "precision_pct": null,
+              "recall_pct": 0.0
+            },
+            "ATTENDED": {
+              "tp": 15,
+              "predicted": 30,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 100.0
+            }
+          },
+          "fallback_used": 0,
+          "bands": {
+            "LOW": 0,
+            "MEDIUM": 30,
+            "HIGH": 0
+          }
+        },
+        "3": {
+          "pass": 15,
+          "n": 30,
+          "pct": 50.0,
+          "by_category": {
+            "common": {
+              "pass": 8,
+              "n": 15,
+              "pct": 53.33
+            },
+            "difficult": {
+              "pass": 2,
+              "n": 5,
+              "pct": 40.0
+            },
+            "rare": {
+              "pass": 5,
+              "n": 10,
+              "pct": 50.0
+            }
+          },
+          "classes": {
+            "NO_SHOW": {
+              "tp": 0,
+              "predicted": 0,
+              "actual": 15,
+              "precision_pct": null,
+              "recall_pct": 0.0
+            },
+            "ATTENDED": {
+              "tp": 15,
+              "predicted": 30,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 100.0
+            }
+          },
+          "fallback_used": 0,
+          "bands": {
+            "LOW": 0,
+            "MEDIUM": 30,
+            "HIGH": 0
+          }
+        }
+      },
+      "latency_ms": {
+        "n_calls": 90,
+        "median": 0.0092,
+        "p95_nearest_rank": 0.0175,
+        "max": 0.0329
+      },
+      "consistency": {
+        "runs": 3,
+        "cases_same_pass_fail_all_runs": 30,
+        "n_cases": 30,
+        "pct": 100.0,
+        "cases_identical_score_all_runs": 30
+      },
+      "fallback_used_total": 0
+    },
+    "V2": {
+      "model_version": [
+        "gbm-a4-f1763c3919"
+      ],
+      "runs": {
+        "1": {
+          "pass": 15,
+          "n": 30,
+          "pct": 50.0,
+          "by_category": {
+            "common": {
+              "pass": 8,
+              "n": 15,
+              "pct": 53.33
+            },
+            "difficult": {
+              "pass": 2,
+              "n": 5,
+              "pct": 40.0
+            },
+            "rare": {
+              "pass": 5,
+              "n": 10,
+              "pct": 50.0
+            }
+          },
+          "classes": {
+            "NO_SHOW": {
+              "tp": 0,
+              "predicted": 0,
+              "actual": 15,
+              "precision_pct": null,
+              "recall_pct": 0.0
+            },
+            "ATTENDED": {
+              "tp": 15,
+              "predicted": 30,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 100.0
+            }
+          },
+          "fallback_used": 0,
+          "bands": {
+            "LOW": 8,
+            "MEDIUM": 22,
+            "HIGH": 0
+          }
+        },
+        "2": {
+          "pass": 15,
+          "n": 30,
+          "pct": 50.0,
+          "by_category": {
+            "common": {
+              "pass": 8,
+              "n": 15,
+              "pct": 53.33
+            },
+            "difficult": {
+              "pass": 2,
+              "n": 5,
+              "pct": 40.0
+            },
+            "rare": {
+              "pass": 5,
+              "n": 10,
+              "pct": 50.0
+            }
+          },
+          "classes": {
+            "NO_SHOW": {
+              "tp": 0,
+              "predicted": 0,
+              "actual": 15,
+              "precision_pct": null,
+              "recall_pct": 0.0
+            },
+            "ATTENDED": {
+              "tp": 15,
+              "predicted": 30,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 100.0
+            }
+          },
+          "fallback_used": 0,
+          "bands": {
+            "LOW": 8,
+            "MEDIUM": 22,
+            "HIGH": 0
+          }
+        },
+        "3": {
+          "pass": 15,
+          "n": 30,
+          "pct": 50.0,
+          "by_category": {
+            "common": {
+              "pass": 8,
+              "n": 15,
+              "pct": 53.33
+            },
+            "difficult": {
+              "pass": 2,
+              "n": 5,
+              "pct": 40.0
+            },
+            "rare": {
+              "pass": 5,
+              "n": 10,
+              "pct": 50.0
+            }
+          },
+          "classes": {
+            "NO_SHOW": {
+              "tp": 0,
+              "predicted": 0,
+              "actual": 15,
+              "precision_pct": null,
+              "recall_pct": 0.0
+            },
+            "ATTENDED": {
+              "tp": 15,
+              "predicted": 30,
+              "actual": 15,
+              "precision_pct": 50.0,
+              "recall_pct": 100.0
+            }
+          },
+          "fallback_used": 0,
+          "bands": {
+            "LOW": 8,
+            "MEDIUM": 22,
+            "HIGH": 0
+          }
+        }
+      },
+      "latency_ms": {
+        "n_calls": 90,
+        "median": 1.3209,
+        "p95_nearest_rank": 1.7661,
+        "max": 2.4652
+      },
+      "consistency": {
+        "runs": 3,
+        "cases_same_pass_fail_all_runs": 30,
+        "n_cases": 30,
+        "pct": 100.0,
+        "cases_identical_score_all_runs": 30
+      },
+      "fallback_used_total": 0
+    }
+  },
+  "case_by_case_run1": {
+    "V2_vs_V0": {
+      "V2_PASS__V0_PASS": {
+        "count": 7,
+        "case_ids": [
+          "A4-01",
+          "A4-13",
+          "A4-17",
+          "A4-18",
+          "A4-19",
+          "A4-22",
+          "A4-23"
+        ]
+      },
+      "V2_PASS__V0_FAIL": {
+        "count": 8,
+        "case_ids": [
+          "A4-04",
+          "A4-06",
+          "A4-07",
+          "A4-10",
+          "A4-14",
+          "A4-16",
+          "A4-20",
+          "A4-21"
+        ]
+      },
+      "V2_FAIL__V0_PASS": {
+        "count": 8,
+        "case_ids": [
+          "A4-03",
+          "A4-05",
+          "A4-08",
+          "A4-09",
+          "A4-11",
+          "A4-12",
+          "A4-27",
+          "A4-29"
+        ]
+      },
+      "V2_FAIL__V0_FAIL": {
+        "count": 7,
+        "case_ids": [
+          "A4-02",
+          "A4-15",
+          "A4-24",
+          "A4-25",
+          "A4-26",
+          "A4-28",
+          "A4-30"
+        ]
+      }
+    },
+    "V2_vs_V1": {
+      "V2_PASS__V1_PASS": {
+        "count": 15,
+        "case_ids": [
+          "A4-01",
+          "A4-04",
+          "A4-06",
+          "A4-07",
+          "A4-10",
+          "A4-13",
+          "A4-14",
+          "A4-16",
+          "A4-17",
+          "A4-18",
+          "A4-19",
+          "A4-20",
+          "A4-21",
+          "A4-22",
+          "A4-23"
+        ]
+      },
+      "V2_PASS__V1_FAIL": {
+        "count": 0,
+        "case_ids": []
+      },
+      "V2_FAIL__V1_PASS": {
+        "count": 0,
+        "case_ids": []
+      },
+      "V2_FAIL__V1_FAIL": {
+        "count": 15,
+        "case_ids": [
+          "A4-02",
+          "A4-03",
+          "A4-05",
+          "A4-08",
+          "A4-09",
+          "A4-11",
+          "A4-12",
+          "A4-15",
+          "A4-24",
+          "A4-25",
+          "A4-26",
+          "A4-27",
+          "A4-28",
+          "A4-29",
+          "A4-30"
+        ]
+      }
+    }
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+    "timer": "time.perf_counter_ns",
+    "client_budget_ms": 300,
+    "v2_gate": "gate_status=PASSED; allowed=True; reason=roc_auc 0.7173, pr_auc 0.3306, brier 0.1443, n 22151"
+  }
+}

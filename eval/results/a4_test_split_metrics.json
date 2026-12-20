@@ -1,0 +1,171 @@
+{
+  "model_version": "gbm-a4-f1763c3919",
+  "model_type": "gbm",
+  "split": "test",
+  "n_samples": 22151,
+  "n_patients": 12460,
+  "prevalence": 0.19949437948625345,
+  "evaluated_at": "2026-12-20T15:17:04+00:00",
+  "seed": 42,
+  "thresholds": {
+    "medium": 0.2,
+    "high": 0.45
+  },
+  "trained_on": {
+    "train_rows": 66275,
+    "train_noshow_rate": 0.20368162957374575,
+    "val_rows": 22096,
+    "val_noshow_rate": 0.19895003620564808,
+    "features_sha256": "8a797dc2e46ffeb6f677cb8a7fa75a892f8beb685a796a29e297a6dd963b1728",
+    "params": {
+      "random_state": 42,
+      "early_stopping": false,
+      "max_iter": 100
+    },
+    "calibration": "sigmoid on validation split (FrozenEstimator)",
+    "sklearn": "1.6.1",
+    "seed": 42
+  },
+  "v2_gbm": {
+    "roc_auc": 0.717252877023917,
+    "pr_auc": 0.3305677798528573,
+    "brier_score": 0.14434612303110028,
+    "top20": {
+      "budget": 4430,
+      "recall": 0.34419551934826886,
+      "precision": 0.34334085778781037
+    },
+    "constant_score": false,
+    "bands": {
+      "LOW": {
+        "n": 8514,
+        "share": 0.3843618798248386,
+        "observed_noshow_rate": 0.05426356589147287,
+        "noshows_captured": 462
+      },
+      "MEDIUM": {
+        "n": 13441,
+        "share": 0.6067897611845966,
+        "observed_noshow_rate": 0.28852019938992635,
+        "noshows_captured": 3878
+      },
+      "HIGH": {
+        "n": 196,
+        "share": 0.00884835899056476,
+        "observed_noshow_rate": 0.4030612244897959,
+        "noshows_captured": 79
+      },
+      "recall_noshow_at_high": 0.01787734781624802,
+      "recall_noshow_at_medium_or_high": 0.8954514596062457,
+      "precision_noshow_at_high": 0.4030612244897959
+    },
+    "high_as_noshow": {
+      "tp": 79,
+      "fp": 117,
+      "tn": 17615,
+      "fn": 4340,
+      "flag_rate": 0.00884835899056476,
+      "sensitivity": 0.01787734781624802,
+      "specificity": 0.9934017595307918,
+      "ppv": 0.4030612244897959,
+      "npv": 0.8023229332726031,
+      "accuracy": 0.7987901223421064,
+      "single_point_auc": 0.5056395536735199
+    },
+    "calibration": [
+      {
+        "n": 4431,
+        "mean_predicted": 0.03522564320456699,
+        "observed_noshow_rate": 0.028887384337621305
+      },
+      {
+        "n": 4430,
+        "mean_predicted": 0.09318427209903406,
+        "observed_noshow_rate": 0.09119638826185102
+      },
+      {
+        "n": 4430,
+        "mean_predicted": 0.23900649717130398,
+        "observed_noshow_rate": 0.2401805869074492
+      },
+      {
+        "n": 4430,
+        "mean_predicted": 0.28284659673345075,
+        "observed_noshow_rate": 0.29367945823927766
+      },
+      {
+        "n": 4430,
+        "mean_predicted": 0.3498051689054302,
+        "observed_noshow_rate": 0.34356659142212187
+      }
+    ]
+  },
+  "v0_rule": {
+    "note": "hard HIGH/LOW flag, not a probability: no Brier or calibration. single_point_auc equals ROC-AUC computed on the 0/1 flag (as A1 did).",
+    "tp": 2181,
+    "fp": 5155,
+    "tn": 12577,
+    "fn": 2238,
+    "flag_rate": 0.3311814365039953,
+    "sensitivity": 0.49355057705363203,
+    "specificity": 0.70928265283104,
+    "ppv": 0.2973009814612868,
+    "npv": 0.8489368882888964,
+    "accuracy": 0.6662453162385445,
+    "single_point_auc": 0.601416614942336,
+    "top20_row_order_ties": {
+      "budget": 4430,
+      "recall": 0.3102511880515954,
+      "precision": 0.3094808126410835
+    }
+  },
+  "v1_mock": {
+    "note": "MockModel default constant 0.30 for every row (A3 V1)",
+    "roc_auc": 0.5,
+    "pr_auc": 0.19949437948625345,
+    "brier_score": 0.16979775179450135,
+    "top20": {
+      "budget": 4430,
+      "recall": 0.19099343742928265,
+      "precision": 0.1905191873589165
+    },
+    "constant_score": true,
+    "bands": {
+      "LOW": {
+        "n": 0,
+        "share": 0.0,
+        "observed_noshow_rate": null,
+        "noshows_captured": 0
+      },
+      "MEDIUM": {
+        "n": 22151,
+        "share": 1.0,
+        "observed_noshow_rate": 0.19949437948625345,
+        "noshows_captured": 4419
+      },
+      "HIGH": {
+        "n": 0,
+        "share": 0.0,
+        "observed_noshow_rate": null,
+        "noshows_captured": 0
+      },
+      "recall_noshow_at_high": 0.0,
+      "recall_noshow_at_medium_or_high": 1.0,
+      "precision_noshow_at_high": null
+    },
+    "high_as_noshow": {
+      "tp": 0,
+      "fp": 0,
+      "tn": 17732,
+      "fn": 4419,
+      "flag_rate": 0.0,
+      "sensitivity": 0.0,
+      "specificity": 1.0,
+      "ppv": null,
+      "npv": 0.8005056205137465,
+      "accuracy": 0.8005056205137465,
+      "single_point_auc": 0.5
+    },
+    "calibration": []
+  }
+}

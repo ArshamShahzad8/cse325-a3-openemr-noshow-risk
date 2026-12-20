@@ -1,5 +1,6 @@
 """Group C - AI adapter / risk client (TC-09..TC-14)."""
 
+import json
 import time
 from pathlib import Path
 
@@ -45,31 +46,64 @@ def _write_logreg_bundle(model_dir: Path) -> None:
 
 def test_tc10_provider_swap_via_active_model_only(cfg, tmp_path, monkeypatch):
     """Changing only the ACTIVE_MODEL config value swaps the model; no code change.
-    (logreg uses a tiny fixture trained on random data - NOT a real model.)"""
+    (logreg uses a tiny fixture trained on random data - NOT a real model.)
+
+    A4 change (RQ-08 activation gate repair, see docs/a4/regression_summary.csv): a
+    non-mock model is served only if EVAL_DIR holds a passing evaluation manifest for its
+    version. The A3 version of this test expected the un-evaluated logreg fixture to
+    answer 200 and gbm-untrained to become the active row; both are now refused by the
+    gate. The fixture manifest below is test data for the gate, not a real evaluation."""
     model_dir = tmp_path / "models"
+    eval_dir = tmp_path / "eval"
     _write_logreg_bundle(model_dir)
     monkeypatch.setenv("DB_PATH", cfg.db_path)
     monkeypatch.setenv("LOG_DIR", cfg.log_dir)
     monkeypatch.setenv("MODEL_DIR", str(model_dir))
+    monkeypatch.setenv("EVAL_DIR", str(eval_dir))
     eid = seed(cfg.db_path)
 
-    versions = {}
-    for name in ("mock", "logreg", "gbm"):
+    def run(name):
         monkeypatch.setenv("ACTIVE_MODEL", name)
         client = TestClient(create_app(get_settings()))
-        versions[name] = client.get("/health").json()["model_version"]
-        resp = client.post("/score", json={"eid": eid})
-        if name == "gbm":  # no gbm artifact -> service refuses, caller falls back
-            assert resp.status_code == 503
-        else:
-            assert resp.status_code == 200 and 0.0 <= resp.json()["score"] <= 1.0
-    assert versions == {
-        "mock": "mock-0.1",
-        "logreg": "logreg-test-fixture",
-        "gbm": "gbm-untrained",
-    }
+        version = client.get("/health").json()["model_version"]
+        return version, client.post("/score", json={"eid": eid})
+
+    # mock is exempt from the gate (ALLOW_MOCK_MODEL default true)
+    version, resp = run("mock")
+    assert version == "mock-0.1"
+    assert resp.status_code == 200 and 0.0 <= resp.json()["score"] <= 1.0
+
+    # logreg artifact without an evaluation manifest -> rejected, caller falls back
+    version, resp = run("logreg")
+    assert version == "logreg-test-fixture"
+    assert resp.status_code == 503
+    assert resp.json()["detail"]["error"] == "model_not_activated"
+
+    # the same artifact with a passing manifest -> served
+    eval_dir.mkdir()
+    (eval_dir / "logreg-test-fixture.json").write_text(
+        json.dumps(
+            {
+                "model_version": "logreg-test-fixture",
+                "roc_auc": 0.70,
+                "pr_auc": 0.35,
+                "brier_score": 0.15,
+                "n_samples": 100,
+            }
+        )
+    )
+    version, resp = run("logreg")
+    assert resp.status_code == 200 and 0.0 <= resp.json()["score"] <= 1.0
+
+    # gbm without artifact -> rejected and never marked active
+    version, resp = run("gbm")
+    assert version == "gbm-untrained"
+    assert resp.status_code == 503
+
     active = rows(cfg.db_path, "SELECT version FROM ai_model_version WHERE is_active = 1")
-    assert active == [{"version": "gbm-untrained"}]
+    assert active == [{"version": "logreg-test-fixture"}]
+    rejected = rows(cfg.db_path, "SELECT version FROM ai_model_version WHERE is_active = 0")
+    assert {"version": "gbm-untrained"} in rejected
 
 
 @pytest.mark.parametrize(

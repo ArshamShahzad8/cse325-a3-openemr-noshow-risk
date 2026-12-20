@@ -1,0 +1,11 @@
+{
+  "model_version": "gbm-a4-f1763c3919",
+  "model_type": "gbm",
+  "roc_auc": 0.717252877023917,
+  "pr_auc": 0.3305677798528573,
+  "brier_score": 0.14434612303110028,
+  "n_samples": 22151,
+  "split": "test",
+  "evaluated_at": "2026-12-20T15:17:04+00:00",
+  "source": "eval/evaluate.py on the PatientId-grouped held-out test split (seed 42)"
+}

@@ -241,6 +241,21 @@ class ModelVersionRepository:
             (version, model_type, artifact_path),
         )
 
+    def record_rejected(
+        self,
+        version: str,
+        model_type: str,
+        artifact_path: str | None = None,
+        metrics_path: str | None = None,
+    ) -> None:
+        """RQ-08: register a model the gate refused, without touching the active model."""
+        self.conn.execute(
+            "INSERT INTO ai_model_version (version, model_type, artifact_path, metrics_path, "
+            "is_active) VALUES (?, ?, ?, ?, 0) ON CONFLICT(version) DO UPDATE SET "
+            "is_active = 0, metrics_path = excluded.metrics_path",
+            (version, model_type, artifact_path, metrics_path),
+        )
+
 
 class AdminIncidentRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:

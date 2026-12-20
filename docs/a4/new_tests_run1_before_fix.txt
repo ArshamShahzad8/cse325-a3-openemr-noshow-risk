@@ -1,0 +1,115 @@
+# New tests TC-40..44, first run (before any fix), 2026-12-20T15:19:05Z
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-8.3.4, pluggy-1.7.0 -- /tmp/repo/../venv/bin/python
+rootdir: /tmp/repo
+configfile: pyproject.toml
+plugins: cov-6.0.0, anyio-4.16.0
+collecting ... collected 19 items
+
+tests/testcases/test_group_i_a4_model.py::test_tc40_trained_model_boundary_values PASSED [  5%]
+tests/testcases/test_group_i_a4_model.py::test_tc40b_boundary_through_service_with_gate PASSED [ 10%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[nan] PASSED [ 15%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[inf] PASSED [ 21%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[neg-lead] PASSED [ 26%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[weekday-7] PASSED [ 31%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[month-0] PASSED [ 36%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[rate-1.5] PASSED [ 42%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[noshows>appts] PASSED [ 47%]
+tests/testcases/test_group_i_a4_model.py::test_tc41_invalid_feature_input_rejected_before_model[dsl-2] PASSED [ 52%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[above-1] PASSED [ 57%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[nan] PASSED [ 63%]
+tests/testcases/test_group_i_a4_model.py::test_tc42_malformed_gbm_output_blocked[wrong-shape] PASSED [ 68%]
+tests/testcases/test_group_i_a4_model.py::test_tc42b_out_of_range_output_falls_back_and_is_reviewed PASSED [ 73%]
+tests/testcases/test_group_i_a4_model.py::test_tc43_slow_trained_model_times_out_to_rule PASSED [ 78%]
+tests/testcases/test_group_i_a4_model.py::test_tc43b_rejected_or_broken_model_falls_back FAILED [ 84%]
+tests/testcases/test_group_i_a4_model.py::test_tc44_leakage_rules_in_prepare_data PASSED [ 89%]
+tests/testcases/test_group_i_a4_model.py::test_tc44b_grouped_split_and_test_cases_held_out PASSED [ 94%]
+tests/testcases/test_group_i_a4_model.py::test_tc44c_training_and_evaluation_reproducible PASSED [100%]
+
+=================================== FAILURES ===================================
+________________ test_tc43b_rejected_or_broken_model_falls_back ________________
+
+cfg = Settings(active_model='mock', db_path='/tmp/pytest-of-root/pytest-3/test_tc43b_rejected_or_broken_0/t.db', risk_servic...elay_ms=0, mock_fail=False, ai_enabled=True, risk_api_key='', eval_dir='/tmp/repo/eval/results', allow_mock_model=True)
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-3/test_tc43b_rejected_or_broken_0')
+http_client = <function http_client.<locals>.make at 0x7fa0f890f4c0>
+workflow = <function workflow.<locals>.make at 0x7fa0f5009120>
+
+    def test_tc43b_rejected_or_broken_model_falls_back(cfg, tmp_path, http_client, workflow):
+        """RQ-08 / RQ-11: gate rejection, a corrupt artifact and a dead service all give RULE."""
+        # (a) artifact with no evaluation manifest -> gate REJECTED -> 503 model_not_activated
+        model_dir, eval_dir = tmp_path / "m", tmp_path / "e"
+        model_dir.mkdir()
+        joblib.dump(
+            {"model": FixedProba([0.1, 0.9]), "version": "gbm-unevaluated"}, model_dir / ARTIFACT_NAME
+        )
+        app = create_app(gbm_settings(cfg, model_dir, eval_dir))
+        assert not app.state.gate.allowed
+        assert app.state.gate.reason == "no evaluation manifest"
+        eid = seed(cfg.db_path)
+        resp = TestClient(app).post("/score", json={"eid": eid})
+        assert resp.status_code == 503
+        assert resp.json()["detail"]["error"] == "model_not_activated"
+        assert rows(cfg.db_path, "SELECT version, is_active FROM ai_model_version") == [
+            {"version": "gbm-unevaluated", "is_active": 0}
+        ]
+    
+        # (b) corrupt artifact: the service must still start, refuse to score, and not activate
+        (model_dir / ARTIFACT_NAME).write_bytes(b"not a joblib file")
+>       app = create_app(gbm_settings(cfg, model_dir, eval_dir))
+
+tests/testcases/test_group_i_a4_model.py:261: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+risk_service/app.py:59: in create_app
+    model, gate = load_model_with_gate(settings)
+risk_service/registry.py:35: in load_model_with_gate
+    model = load_model(settings)
+risk_service/registry.py:24: in load_model
+    model = GBMModel(settings.model_dir)
+risk_service/models/gbm.py:27: in __init__
+    bundle = joblib.load(self.artifact_path)
+../venv/lib/python3.13/site-packages/joblib/numpy_pickle.py:658: in load
+    obj = _unpickle(fobj, filename, mmap_mode)
+../venv/lib/python3.13/site-packages/joblib/numpy_pickle.py:577: in _unpickle
+    obj = unpickler.load()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <joblib.numpy_pickle.NumpyUnpickler object at 0x7fa0f89f2850>
+
+    def load(self):
+        """Read a pickled object representation from the open file.
+    
+        Return the reconstituted object hierarchy specified in the file.
+        """
+        # Check whether Unpickler was initialized correctly. This is
+        # only needed to mimic the behavior of _pickle.Unpickler.dump().
+        if not hasattr(self, "_file_read"):
+            raise UnpicklingError("Unpickler.__init__() was not called by "
+                                  "%s.__init__()" % (self.__class__.__name__,))
+        self._unframer = _Unframer(self._file_read, self._file_readline)
+        self.read = self._unframer.read
+        self.readinto = self._unframer.readinto
+        self.readline = self._unframer.readline
+        self.metastack = []
+        self.stack = []
+        self.append = self.stack.append
+        self.proto = 0
+        read = self.read
+        dispatch = self.dispatch
+        try:
+            while True:
+                key = read(1)
+                if not key:
+                    raise EOFError
+                assert isinstance(key, bytes_types)
+>               dispatch[key[0]](self)
+E               KeyError: 110
+
+/usr/local/lib/python3.13/pickle.py:1250: KeyError
+=============================== warnings summary ===============================
+../venv/lib/python3.13/site-packages/starlette/testclient.py:40
+  /tmp/venv/lib/python3.13/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=================== 1 failed, 18 passed, 1 warning in 4.60s ====================
+# exit code: 1
